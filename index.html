@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Zork Map Explorer — Infocom Z-Machine + Live Auto-Map</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="app-shell" id="appShell">
+    <!-- Hidden File Input -->
+    <input
+      type="file"
+      id="storyFileInput"
+      accept=".dat,.z1,.z2,.z3,.z4,.z5,.z8,.zblorb,.blb,.zcode"
+      hidden
+    />
+    <input type="file" id="saveFileInput" accept=".json,.zsave,.sav" hidden />
+
+    <!-- Drag-and-Drop Full-Window Overlay -->
+    <div class="drop-overlay hidden" id="dropOverlay">
+      <div class="drop-overlay-card">
+        <div class="drop-icon">🏮</div>
+        <h2>Drop Infocom / Z-Machine Story File</h2>
+        <p>Supports <code>.dat</code> (ZORK1.DAT, ZORK2.DAT, ZORK3.DAT), <code>.z3</code>, <code>.z4</code>, <code>.z5</code>, <code>.z8</code>, and <code>.zblorb</code></p>
+      </div>
+    </div>
+
+    <!-- Top DevTools + Infocom Status Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="devtools-dots" aria-hidden="true">
+          <span class="dot red"></span>
+          <span class="dot yellow"></span>
+          <span class="dot green"></span>
+        </div>
+        <div class="brand-title">
+          <span class="prompt-chevron">&gt;_</span>
+          <span class="title-text">Zork Map Explorer</span>
+          <span class="badge-tag" id="storyVersionBadge">Z-MACHINE</span>
+        </div>
+      </div>
+
+      <!-- Live Infocom Status Bar -->
+      <div class="infocom-status" id="infocomStatus">
+        <div class="status-room" id="statusRoomName">No Story Loaded</div>
+        <div class="status-metrics">
+          <span class="metric-pill">
+            <span class="metric-lbl" id="metricScoreLabel">SCORE</span>
+            <span class="metric-val" id="metricScore">0</span>
+          </span>
+          <span class="metric-pill">
+            <span class="metric-lbl" id="metricMovesLabel">MOVES</span>
+            <span class="metric-val" id="metricMoves">0</span>
+          </span>
+          <span class="metric-pill">
+            <span class="metric-lbl">MAPPED</span>
+            <span class="metric-val" id="metricMapped">0</span>
+          </span>
+        </div>
+      </div>
+
+      <!-- Header Controls -->
+      <div class="topbar-actions">
+        <button class="icon-btn primary" id="btnLoadFile" title="Load Zork .dat / .z3-.z8 / .zblorb file">
+          <span>📂</span><span class="btn-label">Open Zork File</span>
+        </button>
+        <button class="icon-btn" id="btnLoadDemo" title="Play built-in Z-Machine v3 demo">
+          <span>🏮</span><span class="btn-label">Demo</span>
+        </button>
+        <button class="icon-btn" id="btnQuickSave" title="Quick Save state to browser" disabled>
+          <span>💾</span><span class="btn-label">Save</span>
+        </button>
+        <button class="icon-btn" id="btnQuickRestore" title="Quick Restore saved state" disabled>
+          <span>⏮</span><span class="btn-label">Load</span>
+        </button>
+        <button class="icon-btn" id="btnSound" title="Toggle sound effects" aria-pressed="true">
+          <span id="soundIcon">🔊</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Split Workspace -->
+    <main class="workspace">
+      <!-- Left: Interactive Z-Machine Console -->
+      <section class="console-pane" aria-label="Z-Machine Story Console">
+        <div class="pane-header">
+          <div class="pane-tabs">
+            <span class="pane-tab active">Z-Console</span>
+            <span class="pane-tab-meta" id="storyMetaLabel">Drop ZORK1.DAT or click Open Zork File</span>
+          </div>
+          <div class="pane-tools">
+            <button class="mini-btn" id="btnCmdLook" title="Send 'look'" disabled>Look</button>
+            <button class="mini-btn" id="btnCmdInv" title="Send 'inventory'" disabled>Inv</button>
+            <button class="mini-btn" id="btnAsciiMap" title="Print ASCII map of current level" disabled>ASCII Map</button>
+            <button class="mini-btn" id="btnClearLog" title="Clear console display">Clear</button>
+          </div>
+        </div>
+
+        <!-- Optional Upper Window Strip (for v4/v5/v8 games that split the screen) -->
+        <pre class="upper-window hidden" id="upperWindow"></pre>
+
+        <!-- Console Scrolling Feed -->
+        <div class="console-log" id="consoleLog" role="log" aria-live="polite">
+          <!-- Launcher Welcome Card shown before a story is loaded -->
+          <div class="launcher-card" id="launcherCard">
+            <div class="launcher-hero">
+              <div class="launcher-emblem">🏮</div>
+              <div>
+                <h1>Infocom Z-Machine + Live Auto-Mapper</h1>
+                <p>Play authentic <strong>Zork I, II, III</strong> (<code>.dat</code> / <code>.z3</code>) and Z-Machine stories (<code>.z4</code>, <code>.z5</code>, <code>.z8</code>, <code>.zblorb</code>) in a modern DevTools console that maps every room, level, maze passage, and one-way trap automatically.</p>
+              </div>
+            </div>
+
+            <div class="drop-zone" id="inlineDropZone" tabindex="0" role="button">
+              <div class="drop-zone-icon">📂</div>
+              <div class="drop-zone-title">Drag &amp; Drop your Zork / Infocom file here</div>
+              <div class="drop-zone-sub">or click to browse · Accepts <code>ZORK1.DAT</code>, <code>.z3</code>, <code>.z4</code>, <code>.z5</code>, <code>.z8</code>, <code>.zblorb</code></div>
+            </div>
+
+            <div class="launcher-divider"><span>OR TRY IMMEDIATELY</span></div>
+
+            <div class="launcher-actions">
+              <button class="primary-btn" id="btnLauncherDemo">🏮 Play Built-In Z3 Demo (White House Cellar)</button>
+              <button class="secondary-btn" id="btnDownloadDemo">⬇ Download Demo .z3 File</button>
+            </div>
+
+            <div class="feature-grid">
+              <div class="feature-item">
+                <strong>🧠 Object-ID Maze Tracking</strong>
+                <span>Distinguishes Zork’s identical-name Maze rooms using live Z-Machine Object IDs.</span>
+              </div>
+              <div class="feature-item">
+                <strong>🗺️ 3D Multi-Level Auto-Map</strong>
+                <span>Tracks 8 compass directions + UP/DOWN/IN/OUT, one-way traps, darkness, and drag-to-arrange nodes.</span>
+              </div>
+              <div class="feature-item">
+                <strong>⚡ Click-to-Fast-Travel</strong>
+                <span>Click any discovered room on the map to auto-walk there across floors via shortest path.</span>
+              </div>
+              <div class="feature-item">
+                <strong>🎒 Live Object Tree HUD</strong>
+                <span>Reads your live inventory &amp; visible room objects directly from Z-Machine memory.</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Context-Aware Quick Action Chips -->
+        <div class="quick-actions" id="quickActions" aria-label="Quick commands"></div>
+
+        <!-- Console Input Bar -->
+        <form class="console-input-bar" id="commandForm" autocomplete="off">
+          <span class="input-chevron" aria-hidden="true">&gt;</span>
+          <div class="input-wrap">
+            <input
+              type="text"
+              id="commandInput"
+              placeholder="Load a Zork story file or Demo to begin..."
+              spellcheck="false"
+              disabled
+              aria-label="Z-Machine command input"
+            />
+            <span class="autocomplete-ghost" id="autocompleteGhost" aria-hidden="true"></span>
+          </div>
+          <button type="submit" class="send-btn" id="btnSendCmd" disabled>Send</button>
+        </form>
+      </section>
+
+      <!-- Right: Live Auto-Map & Z-Machine HUD -->
+      <aside class="side-pane" aria-label="Live Auto-Map and Z-Machine Inspector">
+        <!-- Interactive Live Auto-Map Panel -->
+        <div class="panel map-panel">
+          <div class="pane-header">
+            <div class="pane-tabs">
+              <span class="pane-tab active">Live Auto-Map</span>
+              <span class="live-indicator" id="liveBadge">
+                <span class="live-dot"></span>AUTO
+              </span>
+              <span class="mode-indicator" id="mapModeBadge" title="Current layout mode">NON-GRID</span>
+            </div>
+            <!-- Dynamic Level Switcher Tabs -->
+            <div class="floor-tabs" id="floorTabs" role="tablist" aria-label="Map vertical levels">
+              <button class="floor-tab active" data-floor="0">L0</button>
+            </div>
+          </div>
+
+          <div class="map-viewport" id="mapViewport">
+            <svg id="liveMapSvg" class="live-map-svg" viewBox="-360 -260 720 520" role="img" aria-label="Dynamic live auto-map">
+              <defs>
+                <pattern id="gridPattern" width="36" height="36" patternUnits="userSpaceOnUse">
+                  <circle cx="18" cy="18" r="1.05" fill="rgba(148, 163, 184, 0.14)" />
+                </pattern>
+                <filter id="glowAmber" x="-50%" y="-50%" width="200%" height="200%">
+                  <feGaussianBlur stdDeviation="4" result="blur" />
+                  <feMerge>
+                    <feMergeNode in="blur" />
+                    <feMergeNode in="SourceGraphic" />
+                  </feMerge>
+                </filter>
+                <marker id="arrowOneWay" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="#f59e0b" />
+                </marker>
+                <marker id="arrowPortal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="#a78bfa" />
+                </marker>
+              </defs>
+              <rect x="-4000" y="-4000" width="8000" height="8000" fill="url(#gridPattern)" />
+              <g id="mapCamera">
+                <g id="mapEdges"></g>
+                <g id="mapNodes"></g>
+                <g id="mapPlayer"></g>
+              </g>
+            </svg>
+
+            <!-- Floating Map Controls -->
+            <div class="map-controls">
+              <button class="map-ctrl-btn" id="btnZoomIn" title="Zoom in">+</button>
+              <button class="map-ctrl-btn" id="btnZoomOut" title="Zoom out">−</button>
+              <button class="map-ctrl-btn" id="btnRecenter" title="Center on current room">⌖</button>
+              <button class="map-ctrl-btn" id="btnFitMap" title="Fit entire floor in view">⛶</button>
+              <button class="map-ctrl-btn" id="btnAutoLayout" title="Auto-tidy layout (Shift+click to unpin dragged rooms)">✨</button>
+              <button class="map-ctrl-btn active" id="btnLayoutMode" title="Layout Mode: Organic Non-Grid (click to switch to Grid)">◈</button>
+              <button class="map-ctrl-btn" id="btnEdgeLabels" title="Toggle direction labels on all edges" aria-pressed="false">🏷</button>
+              <button class="map-ctrl-btn" id="btnArrangeMode" title="Toggle Arrange Mode (drag rooms to reposition)" aria-pressed="false">✋</button>
+            </div>
+
+            <!-- Hover Tooltip -->
+            <div class="map-tooltip hidden" id="mapTooltip"></div>
+
+            <!-- Legend -->
+            <div class="map-legend">
+              <span class="legend-item"><i class="swatch you"></i>Current</span>
+              <span class="legend-item"><i class="swatch twoway"></i>2-Way</span>
+              <span class="legend-item"><i class="swatch bent"></i>Bent 2-Way</span>
+              <span class="legend-item"><i class="swatch oneway"></i>1-Way</span>
+              <span class="legend-item"><i class="swatch portal"></i>Portal</span>
+              <span class="legend-item"><i class="swatch item"></i>Items</span>
+              <span class="legend-item"><i class="swatch dark"></i>Dark</span>
+              <span class="legend-item"><i class="swatch stairs"></i>Up/Dn</span>
+            </div>
+          </div>
+
+          <div class="map-hint-bar" id="mapHintBar">
+            Click room to fast-travel · Hover edge/room for exit details · Double-click for note · ✋ to drag
+          </div>
+        </div>
+
+        <!-- Bottom HUD: Compass / Inventory / Room Objects / Saves -->
+        <div class="panel hud-panel">
+          <div class="pane-header">
+            <div class="hud-tabs" role="tablist">
+              <button class="hud-tab active" data-tab="compass" role="tab">Compass</button>
+              <button class="hud-tab" data-tab="inventory" role="tab">
+                Inventory <span class="count-badge" id="invCount">0</span>
+              </button>
+              <button class="hud-tab" data-tab="objects" role="tab" title="Items, containers, and fixtures in your current location">
+                Nearby <span class="count-badge" id="roomObjCount">0</span>
+              </button>
+              <button class="hud-tab" data-tab="saves" role="tab">Saves &amp; Map</button>
+            </div>
+          </div>
+
+          <!-- 8-Way Compass + Vertical + In/Out -->
+          <div class="hud-body active" id="tab-compass">
+            <div class="compass-layout">
+              <div class="compass-grid">
+                <button class="c-btn" data-dir="northwest" title="Northwest (NW)">NW</button>
+                <button class="c-btn" data-dir="north" title="North (N)">N</button>
+                <button class="c-btn" data-dir="northeast" title="Northeast (NE)">NE</button>
+                <button class="c-btn" data-dir="west" title="West (W)">W</button>
+                <button class="c-btn center" id="compassLook" title="Look around">👁</button>
+                <button class="c-btn" data-dir="east" title="East (E)">E</button>
+                <button class="c-btn" data-dir="southwest" title="Southwest (SW)">SW</button>
+                <button class="c-btn" data-dir="south" title="South (S)">S</button>
+                <button class="c-btn" data-dir="southeast" title="Southeast (SE)">SE</button>
+              </div>
+              <div class="compass-extra">
+                <button class="c-btn wide" data-dir="up" title="Go Up (U)">▲ UP</button>
+                <button class="c-btn wide" data-dir="down" title="Go Down (D)">▼ DOWN</button>
+                <div class="compass-row">
+                  <button class="c-btn" data-dir="in" title="Go In">IN</button>
+                  <button class="c-btn" data-dir="out" title="Go Out">OUT</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Live Z-Machine Inventory -->
+          <div class="hud-body" id="tab-inventory">
+            <div class="object-list" id="inventoryList">
+              <div class="empty-state">Load a story to inspect your live Z-Machine inventory.</div>
+            </div>
+          </div>
+
+          <!-- Live Room Objects -->
+          <div class="hud-body" id="tab-objects">
+            <div class="object-list" id="roomObjectsList">
+              <div class="empty-state">Visible objects in the current room appear here automatically.</div>
+            </div>
+          </div>
+
+          <!-- Saves & Map Export/Reset Tools -->
+          <div class="hud-body" id="tab-saves">
+            <div class="tools-grid">
+              <button class="tool-btn" id="btnToolSave">💾 Quick Save (Browser)</button>
+              <button class="tool-btn" id="btnToolRestore">⏮ Quick Restore</button>
+              <button class="tool-btn" id="btnExportSave">⬇ Export .zsave File</button>
+              <button class="tool-btn" id="btnImportSave">⬆ Import .zsave File</button>
+              <button class="tool-btn" id="btnExportSvg">🖼️ Export Map SVG</button>
+              <button class="tool-btn danger" id="btnClearMap">🧹 Reset Live Map</button>
+              <button class="tool-btn danger" id="btnRestartStory">↺ Restart Story</button>
+              <button class="tool-btn" id="btnShowLauncher">📂 Switch Story File</button>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Room Note Modal -->
+  <div class="modal-backdrop hidden" id="noteModal" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <h3 id="noteModalTitle">Room Note</h3>
+      <p class="modal-sub" id="noteModalSub">Annotate this room on your live map.</p>
+      <input type="text" id="noteInput" class="modal-input" placeholder="e.g., Troll guards north! Need brass lamp..." maxlength="90" />
+      <div class="modal-actions">
+        <button class="secondary-btn" id="btnNoteCancel">Cancel</button>
+        <button class="primary-btn" id="btnNoteSave">Save Note</button>
+      </div>
+    </div>
+  </div>
+
+  <script defer src="zmachine.js"></script>
+  <script defer src="automapper.js"></script>
+  <script defer src="demo_story.js"></script>
+  <script defer src="app.js"></script>
+</body>
+</html>
