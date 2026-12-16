@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="author" content="Neil Clinch" />
   <title>Zork Map Explorer — Infocom Z-Machine + Live Auto-Map</title>
   <link rel="stylesheet" href="style.css" />
 </head>
@@ -29,14 +30,10 @@
     <!-- Top DevTools + Infocom Status Header -->
     <header class="topbar">
       <div class="brand">
-        <div class="devtools-dots" aria-hidden="true">
-          <span class="dot red"></span>
-          <span class="dot yellow"></span>
-          <span class="dot green"></span>
-        </div>
         <div class="brand-title">
           <span class="prompt-chevron">&gt;_</span>
           <span class="title-text">Zork Map Explorer</span>
+          <button type="button" class="version-pill" id="appVersionBadge" title="Current release version — click for About &amp; Updates">v1.1</button>
           <span class="badge-tag" id="storyVersionBadge">Z-MACHINE</span>
         </div>
       </div>
@@ -76,6 +73,9 @@
         </button>
         <button class="icon-btn" id="btnSound" title="Toggle sound effects" aria-pressed="true">
           <span id="soundIcon">🔊</span>
+        </button>
+        <button class="icon-btn" id="btnAbout" title="About Zork Map Explorer &amp; Check for Updates">
+          <span>ℹ️</span><span class="btn-label">About</span><span class="update-dot hidden" id="aboutUpdateDot" aria-hidden="true"></span>
         </button>
       </div>
     </header>
@@ -327,6 +327,70 @@
       <div class="modal-actions">
         <button class="secondary-btn" id="btnNoteCancel">Cancel</button>
         <button class="primary-btn" id="btnNoteSave">Save Note</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- About & GitHub Updater Modal -->
+  <div class="modal-backdrop hidden" id="aboutModal" role="dialog" aria-modal="true" aria-labelledby="aboutModalTitle">
+    <div class="modal-card about-modal-card">
+      <div class="about-header">
+        <div class="about-brand">
+          <div class="about-emblem" aria-hidden="true">🏮</div>
+          <div>
+            <h3 id="aboutModalTitle">Zork Map Explorer</h3>
+            <p class="modal-sub about-tagline">Infocom Z-Machine Interpreter &amp; Live 3D Auto-Mapper</p>
+          </div>
+        </div>
+        <button type="button" class="about-close-btn" id="btnAboutClose" title="Close" aria-label="Close About dialog">✕</button>
+      </div>
+
+      <div class="about-version-grid">
+        <div class="about-stat">
+          <span class="about-stat-lbl">INSTALLED RELEASE</span>
+          <span class="about-stat-val" id="aboutCurrentVersion">v1.1</span>
+        </div>
+        <div class="about-stat">
+          <span class="about-stat-lbl">LATEST ON GITHUB</span>
+          <span class="about-stat-val" id="aboutLatestVersion">—</span>
+        </div>
+        <div class="about-stat">
+          <span class="about-stat-lbl">STATUS</span>
+          <span class="about-status-pill idle" id="aboutUpdateStatus">Not checked</span>
+        </div>
+      </div>
+
+      <div class="about-release-box hidden" id="aboutReleaseBox">
+        <div class="about-release-meta">
+          <strong id="aboutReleaseName">Release</strong>
+          <span id="aboutReleaseDate"></span>
+        </div>
+        <div class="about-release-notes" id="aboutReleaseNotes"></div>
+      </div>
+
+      <div class="about-install-section">
+        <div class="about-install-actions">
+          <button type="button" class="secondary-btn" id="btnCheckUpdates">🔄 Check for Updates</button>
+          <button type="button" class="primary-btn" id="btnInstallZip" disabled>⬇ Download Latest ZIP</button>
+          <button type="button" class="secondary-btn hidden" id="btnInstallFolder" title="Overwrite files directly in your local ZorkMapExplorer folder">⚡ Install to Folder</button>
+        </div>
+        <div class="about-progress hidden" id="aboutInstallProgress"></div>
+
+        <div class="about-ps-box hidden" id="aboutPsBox">
+          <div class="about-ps-header">
+            <span>One-line PowerShell installer (downloads &amp; extracts latest release in place):</span>
+            <button type="button" class="mini-btn" id="btnCopyPsCmd">Copy</button>
+          </div>
+          <code class="about-ps-code" id="aboutPsCmd"></code>
+        </div>
+      </div>
+
+      <div class="about-footer">
+        <span class="about-license">Author: <strong>Neil Clinch</strong> · MIT License</span>
+        <div class="about-links">
+          <a href="https://github.com/nclinch/ZorkMapExplorer" target="_blank" rel="noopener noreferrer" id="aboutRepoLink">GitHub Repo</a>
+          <a href="https://github.com/nclinch/ZorkMapExplorer/releases" target="_blank" rel="noopener noreferrer" id="aboutReleasesLink">Releases</a>
+        </div>
       </div>
     </div>
   </div>

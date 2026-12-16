@@ -238,7 +238,8 @@
     // 1. Build sorted Dictionary at DICT_ADDR
     const vocabWords = [
       'n', 'north', 's', 'south', 'e', 'east', 'w', 'west',
-      'ne', 'nw', 'se', 'sw', 'u', 'up', 'd', 'down', 'in', 'out',
+      'ne', 'northeast', 'nw', 'northwest', 'se', 'southeast', 'sw', 'southwest',
+      'u', 'up', 'd', 'down', 'in', 'enter', 'out', 'exit',
       'look', 'l', 'i', 'inv', 'inventory',
       'take', 'get', 'drop', 'examine', 'x', 'read',
       'light', 'on', 'off', 'lamp', 'lantern', 'sword', 'leaflet', 'rope', 'chalice',
@@ -455,14 +456,14 @@
       [[dictAddrOf.s, dictAddrOf.south], 2],
       [[dictAddrOf.e, dictAddrOf.east], 3],
       [[dictAddrOf.w, dictAddrOf.west], 4],
-      [[dictAddrOf.ne], 5],
-      [[dictAddrOf.nw], 6],
-      [[dictAddrOf.se], 7],
-      [[dictAddrOf.sw], 8],
+      [[dictAddrOf.ne, dictAddrOf.northeast], 5],
+      [[dictAddrOf.nw, dictAddrOf.northwest], 6],
+      [[dictAddrOf.se, dictAddrOf.southeast], 7],
+      [[dictAddrOf.sw, dictAddrOf.southwest], 8],
       [[dictAddrOf.u, dictAddrOf.up], 9],
       [[dictAddrOf.d, dictAddrOf.down], 10],
-      [[dictAddrOf.in], 11],
-      [[dictAddrOf.out], 12]
+      [[dictAddrOf.in, dictAddrOf.enter], 11],
+      [[dictAddrOf.out, dictAddrOf.exit], 12]
     ];
     dirChecks.forEach(([words, propNum], idx) => {
       const nextLbl = `chk_dir_${idx + 1}`;

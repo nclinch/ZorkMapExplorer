@@ -6,6 +6,41 @@
 (function () {
   'use strict';
 
+  const APP_VERSION = 'v1.1';
+  const GITHUB_OWNER = 'nclinch';
+  const GITHUB_REPO = 'ZorkMapExplorer';
+  const GITHUB_REPO_URL = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}`;
+  const GITHUB_RELEASES_API = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`;
+  const GITHUB_TAGS_API = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/tags`;
+  const RELEASE_FILES = [
+    'index.html',
+    'style.css',
+    'app.js',
+    'automapper.js',
+    'zmachine.js',
+    'demo_story.js',
+    'README.md',
+    'LICENSE'
+  ];
+
+  function compareVersions(a, b) {
+    const parse = (v) =>
+      String(v || '0')
+        .trim()
+        .replace(/^v/i, '')
+        .split('-')[0]
+        .split('.')
+        .map((n) => parseInt(n, 10) || 0);
+    const pa = parse(a);
+    const pb = parse(b);
+    const len = Math.max(pa.length, pb.length);
+    for (let i = 0; i < len; i++) {
+      const diff = (pa[i] || 0) - (pb[i] || 0);
+      if (diff !== 0) return diff > 0 ? 1 : -1;
+    }
+    return 0;
+  }
+
   const STEP_X = 148;
   const STEP_Y = 112;
   const CARD_W = 104;
@@ -240,11 +275,13 @@
       this.showAllLabels = false;
       this.draggingNodeKey = null;
       this.editingNoteKey = null;
+      this.latestRelease = null;
       this.cam = { x: 0, y: 0, zoom: 1, dragging: false, startX: 0, startY: 0, origX: 0, origY: 0 };
 
       this.cacheDom();
       this.bindEvents();
       this.setControlsEnabled(false);
+      this.initVersionUI();
     }
 
     cacheDom() {
@@ -316,7 +353,28 @@
         noteModalTitle: document.getElementById('noteModalTitle'),
         noteInput: document.getElementById('noteInput'),
         btnNoteCancel: document.getElementById('btnNoteCancel'),
-        btnNoteSave: document.getElementById('btnNoteSave')
+        btnNoteSave: document.getElementById('btnNoteSave'),
+        appVersionBadge: document.getElementById('appVersionBadge'),
+        btnAbout: document.getElementById('btnAbout'),
+        aboutUpdateDot: document.getElementById('aboutUpdateDot'),
+        aboutModal: document.getElementById('aboutModal'),
+        btnAboutClose: document.getElementById('btnAboutClose'),
+        aboutCurrentVersion: document.getElementById('aboutCurrentVersion'),
+        aboutLatestVersion: document.getElementById('aboutLatestVersion'),
+        aboutUpdateStatus: document.getElementById('aboutUpdateStatus'),
+        aboutReleaseBox: document.getElementById('aboutReleaseBox'),
+        aboutReleaseName: document.getElementById('aboutReleaseName'),
+        aboutReleaseDate: document.getElementById('aboutReleaseDate'),
+        aboutReleaseNotes: document.getElementById('aboutReleaseNotes'),
+        btnCheckUpdates: document.getElementById('btnCheckUpdates'),
+        btnInstallZip: document.getElementById('btnInstallZip'),
+        btnInstallFolder: document.getElementById('btnInstallFolder'),
+        aboutInstallProgress: document.getElementById('aboutInstallProgress'),
+        aboutPsBox: document.getElementById('aboutPsBox'),
+        aboutPsCmd: document.getElementById('aboutPsCmd'),
+        btnCopyPsCmd: document.getElementById('btnCopyPsCmd'),
+        aboutRepoLink: document.getElementById('aboutRepoLink'),
+        aboutReleasesLink: document.getElementById('aboutReleasesLink')
       };
     }
 
@@ -550,6 +608,23 @@
         if (e.key === 'Enter') this.saveRoomNote();
         if (e.key === 'Escape') this.closeNoteModal();
       });
+
+      // About & GitHub Updater Modal
+      this.el.btnAbout.addEventListener('click', () => this.openAboutModal());
+      this.el.appVersionBadge.addEventListener('click', () => this.openAboutModal());
+      this.el.btnAboutClose.addEventListener('click', () => this.closeAboutModal());
+      this.el.aboutModal.addEventListener('click', (e) => {
+        if (e.target === this.el.aboutModal) this.closeAboutModal();
+      });
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && !this.el.aboutModal.classList.contains('hidden')) {
+          this.closeAboutModal();
+        }
+      });
+      this.el.btnCheckUpdates.addEventListener('click', () => this.checkForUpdates({ silent: false }));
+      this.el.btnInstallZip.addEventListener('click', () => this.downloadLatestReleaseZip());
+      this.el.btnInstallFolder.addEventListener('click', () => this.installLatestToFolder());
+      this.el.btnCopyPsCmd.addEventListener('click', () => this.copyPsInstallCommand());
     }
 
     /* ---------- Story Loading ---------- */
@@ -597,7 +672,17 @@
           onSave: (snap) => this.handleVmSave(snap),
           onRestore: () => this.handleVmRestore(),
           onRestart: () => {
-            this.appendSystemLog('Story restarted.', 'info');
+            this.openedIds.clear();
+            this.immovableIds.clear();
+            this.litIds.clear();
+            this.revealedChildIds.clear();
+            this.readIds.clear();
+            if (this.mapper) {
+              this.mapper.reset();
+              try { localStorage.removeItem(this._mapKey()); } catch (_) {}
+            }
+            this.cam.zoom = 1;
+            this.appendSystemLog('Story restarted with a fresh map.', 'info');
           },
           onQuit: () => {
             this.appendSystemLog('Z-Machine session ended. Load another story or click Restart Story.', 'info');
@@ -611,9 +696,9 @@
 
       const meta = this.vm.getMetadata();
       this.mapper = new window.AutoMapper(meta.signature);
-
-      // Restore saved map layout for this story if present
-      this.loadPersistedMap();
+      // Always start a brand-new game with a fresh map (saved maps are restored via Load / Restore)
+      try { localStorage.removeItem(this._mapKey()); } catch (_) {}
+      this.cam.zoom = 1;
       this.syncLayoutButtons();
 
       // Clear console and enable UI
@@ -643,9 +728,14 @@
       this.litIds.clear();
       this.revealedChildIds.clear();
       this.readIds.clear();
+      if (this.mapper) {
+        this.mapper.reset();
+        try { localStorage.removeItem(this._mapKey()); } catch (_) {}
+      }
+      this.cam.zoom = 1;
       this.vm.initFromOriginal();
       this.el.consoleLog.innerHTML = '';
-      this.appendSystemLog(`Restarted "${this.storyFileName}".`, 'info');
+      this.appendSystemLog(`Restarted "${this.storyFileName}" with a fresh map.`, 'info');
       this.vm.run();
       this.observeAfterRun(null);
       this.recenterOnPlayer();
@@ -1958,6 +2048,238 @@
       if (!this.mapper) return;
       const ascii = this.mapper.buildAsciiFloor(this.mapper.viewingFloor);
       this.appendSystemLog(ascii, 'ascii');
+    }
+
+    /* ---------- About & GitHub Updater ---------- */
+    initVersionUI() {
+      this.el.appVersionBadge.textContent = APP_VERSION;
+      this.el.aboutCurrentVersion.textContent = APP_VERSION;
+      this.el.aboutRepoLink.href = GITHUB_REPO_URL;
+      this.el.aboutReleasesLink.href = `${GITHUB_REPO_URL}/releases`;
+
+      if ('showDirectoryPicker' in window && window.isSecureContext) {
+        this.el.btnInstallFolder.classList.remove('hidden');
+      }
+
+      // Silent background check so header dot alerts when a newer release exists
+      this.checkForUpdates({ silent: true });
+    }
+
+    openAboutModal() {
+      this.el.aboutModal.classList.remove('hidden');
+      this.el.aboutInstallProgress.classList.add('hidden');
+      if (!this.latestRelease) {
+        this.checkForUpdates({ silent: false });
+      }
+    }
+
+    closeAboutModal() {
+      this.el.aboutModal.classList.add('hidden');
+    }
+
+    setUpdateStatus(text, tone) {
+      this.el.aboutUpdateStatus.textContent = text;
+      this.el.aboutUpdateStatus.className = `about-status-pill ${tone}`;
+    }
+
+    getLocalFolderHint() {
+      if (window.location.protocol === 'file:') {
+        try {
+          let p = decodeURIComponent(window.location.pathname || '');
+          // Windows file:///C:/Folder/index.html -> C:\Folder
+          if (/^\/[A-Za-z]:/.test(p)) p = p.slice(1);
+          const idx = p.lastIndexOf('/');
+          if (idx > 0) p = p.slice(0, idx);
+          return p.replace(/\//g, '\\');
+        } catch (_) {}
+      }
+      return '.\\ZorkMapExplorer';
+    }
+
+    buildPowerShellUpdateCommand(zipUrl) {
+      const targetDir = this.getLocalFolderHint().replace(/'/g, "''");
+      const safeUrl = String(zipUrl).replace(/'/g, "''");
+      return `$d='${targetDir}'; $t="$env:TEMP\\zme_upd"; $z="$t.zip"; Invoke-WebRequest -Uri '${safeUrl}' -OutFile $z; Expand-Archive -Path $z -DestinationPath $t -Force; $s=Get-ChildItem $t -Filter index.html -Recurse | Select-Object -First 1; Copy-Item "$($s.DirectoryName)\\*" $d -Recurse -Force; Remove-Item $z,$t -Recurse -Force`;
+    }
+
+    async checkForUpdates({ silent = false } = {}) {
+      if (!silent) {
+        this.setUpdateStatus('Checking…', 'checking');
+        this.el.btnCheckUpdates.disabled = true;
+        this.el.aboutInstallProgress.classList.add('hidden');
+      }
+
+      try {
+        let releaseInfo = null;
+        const headers = { Accept: 'application/vnd.github+json' };
+        const res = await fetch(GITHUB_RELEASES_API, { headers, cache: 'no-store' });
+
+        if (res.ok) {
+          const data = await res.json();
+          const zipAsset = (data.assets || []).find((a) => /\.zip$/i.test(a.name || ''));
+          releaseInfo = {
+            tag: data.tag_name,
+            name: data.name || `Release ${data.tag_name}`,
+            publishedAt: data.published_at || '',
+            notes: (data.body || '').trim(),
+            htmlUrl: data.html_url || `${GITHUB_REPO_URL}/releases/tag/${data.tag_name}`,
+            zipName: zipAsset ? zipAsset.name : `ZorkMapExplorer-${data.tag_name}.zip`,
+            zipUrl: zipAsset
+              ? zipAsset.browser_download_url
+              : (data.zipball_url || `${GITHUB_REPO_URL}/archive/refs/tags/${data.tag_name}.zip`)
+          };
+        } else if (res.status === 404) {
+          // Fallback to tags if no formal GitHub Release has been published yet
+          const tagRes = await fetch(GITHUB_TAGS_API, { headers, cache: 'no-store' });
+          if (!tagRes.ok) throw new Error(`GitHub API returned HTTP ${tagRes.status}`);
+          const tags = await tagRes.json();
+          if (!Array.isArray(tags) || tags.length === 0) {
+            throw new Error('No releases or tags found on GitHub yet.');
+          }
+          const latestTag = tags[0].name;
+          releaseInfo = {
+            tag: latestTag,
+            name: `Tag ${latestTag}`,
+            publishedAt: '',
+            notes: '',
+            htmlUrl: `${GITHUB_REPO_URL}/releases/tag/${latestTag}`,
+            zipName: `ZorkMapExplorer-${latestTag}.zip`,
+            zipUrl: `${GITHUB_REPO_URL}/archive/refs/tags/${latestTag}.zip`
+          };
+        } else {
+          throw new Error(`GitHub API returned HTTP ${res.status}`);
+        }
+
+        this.latestRelease = releaseInfo;
+        const cmp = compareVersions(releaseInfo.tag, APP_VERSION);
+        const hasUpdate = cmp > 0;
+
+        this.el.aboutLatestVersion.textContent = releaseInfo.tag;
+        this.el.aboutReleasesLink.href = releaseInfo.htmlUrl;
+        this.el.aboutUpdateDot.classList.toggle('hidden', !hasUpdate);
+
+        if (hasUpdate) {
+          this.setUpdateStatus(`Update ${releaseInfo.tag} available`, 'available');
+          this.el.btnInstallZip.textContent = `⬇ Download & Install ${releaseInfo.tag}`;
+        } else if (cmp === 0) {
+          this.setUpdateStatus('Up to date', 'up-to-date');
+          this.el.btnInstallZip.textContent = `⬇ Re-download ${releaseInfo.tag} ZIP`;
+        } else {
+          this.setUpdateStatus('Ahead of release', 'up-to-date');
+          this.el.btnInstallZip.textContent = `⬇ Download ${releaseInfo.tag} ZIP`;
+        }
+
+        this.el.btnInstallZip.disabled = false;
+        this.el.btnInstallFolder.disabled = false;
+
+        // Display release metadata & notes
+        this.el.aboutReleaseName.textContent = releaseInfo.name;
+        this.el.aboutReleaseDate.textContent = releaseInfo.publishedAt
+          ? new Date(releaseInfo.publishedAt).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
+          : '';
+        this.el.aboutReleaseNotes.textContent =
+          releaseInfo.notes || 'No release notes provided for this version.';
+        this.el.aboutReleaseBox.classList.remove('hidden');
+
+        // Prepare one-line PowerShell installer for effortless local file:// updates
+        this.el.aboutPsCmd.textContent = this.buildPowerShellUpdateCommand(releaseInfo.zipUrl);
+        this.el.aboutPsBox.classList.remove('hidden');
+      } catch (err) {
+        if (!silent) {
+          this.setUpdateStatus('Check failed', 'error');
+          this.showInstallProgress(`Could not reach GitHub: ${err.message}`, 'error');
+        }
+      } finally {
+        this.el.btnCheckUpdates.disabled = false;
+      }
+    }
+
+    showInstallProgress(msg, tone = '') {
+      this.el.aboutInstallProgress.textContent = msg;
+      this.el.aboutInstallProgress.className = `about-progress ${tone}`.trim();
+      this.el.aboutInstallProgress.classList.remove('hidden');
+    }
+
+    downloadLatestReleaseZip() {
+      if (!this.latestRelease || !this.latestRelease.zipUrl) return;
+      const a = document.createElement('a');
+      a.href = this.latestRelease.zipUrl;
+      a.download = this.latestRelease.zipName || 'ZorkMapExplorer-latest.zip';
+      a.rel = 'noopener noreferrer';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      this.showInstallProgress(
+        `Downloading ${this.latestRelease.zipName} from GitHub…\nExtract the ZIP over your ZorkMapExplorer folder and refresh the browser (or run the one-line PowerShell installer below).`,
+        'success'
+      );
+    }
+
+    async installLatestToFolder() {
+      if (!this.latestRelease) return;
+      if (!('showDirectoryPicker' in window) || !window.isSecureContext) {
+        this.downloadLatestReleaseZip();
+        return;
+      }
+
+      try {
+        const dirHandle = await window.showDirectoryPicker({ mode: 'readwrite' });
+        this.el.btnInstallFolder.disabled = true;
+        const tag = this.latestRelease.tag;
+        let updatedCount = 0;
+
+        for (let i = 0; i < RELEASE_FILES.length; i++) {
+          const fname = RELEASE_FILES[i];
+          this.showInstallProgress(`Installing ${tag} (${i + 1}/${RELEASE_FILES.length}): fetching ${fname}…`);
+          const url = `https://raw.githubusercontent.com/${GITHUB_OWNER}/${GITHUB_REPO}/${encodeURIComponent(tag)}/${fname}`;
+          const res = await fetch(url, { cache: 'no-store' });
+          if (!res.ok) continue;
+          const content = await res.text();
+          const fileHandle = await dirHandle.getFileHandle(fname, { create: true });
+          const writable = await fileHandle.createWritable();
+          await writable.write(content);
+          await writable.close();
+          updatedCount += 1;
+        }
+
+        if (updatedCount === 0) {
+          throw new Error('No release files could be downloaded from GitHub.');
+        }
+
+        this.sound.save();
+        this.showInstallProgress(
+          `✅ Installed ${tag} (${updatedCount} files updated). Reloading page in 2 seconds…`,
+          'success'
+        );
+        setTimeout(() => window.location.reload(), 2000);
+      } catch (err) {
+        if (err && err.name === 'AbortError') {
+          this.showInstallProgress('Folder selection cancelled.', '');
+        } else {
+          this.sound.error();
+          this.showInstallProgress(`Direct folder install failed: ${err.message}\nYou can use "Download Latest ZIP" or the PowerShell installer below instead.`, 'error');
+        }
+      } finally {
+        this.el.btnInstallFolder.disabled = false;
+      }
+    }
+
+    async copyPsInstallCommand() {
+      const cmd = this.el.aboutPsCmd.textContent;
+      if (!cmd) return;
+      try {
+        await navigator.clipboard.writeText(cmd);
+        this.el.btnCopyPsCmd.textContent = 'Copied!';
+        setTimeout(() => { this.el.btnCopyPsCmd.textContent = 'Copy'; }, 1800);
+      } catch (_) {
+        const range = document.createRange();
+        range.selectNodeContents(this.el.aboutPsCmd);
+        const sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(range);
+        this.el.btnCopyPsCmd.textContent = 'Selected';
+        setTimeout(() => { this.el.btnCopyPsCmd.textContent = 'Copy'; }, 1800);
+      }
     }
 
     /* ---------- Console & Utility Helpers ---------- */
