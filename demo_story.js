@@ -279,7 +279,7 @@
     const STR_DESC = {
       [OBJ_WEST]: packStr('You are standing in an open field west of a white house, with a boarded front door. A footpath winds northeast and south around the house.'),
       [OBJ_NORTH]: packStr('You are facing the north side of a white house. A narrow path leads southeast behind the house, and southwest back to the front lawn.'),
-      [OBJ_BEHIND]: packStr('You are behind the white house. A small rear window is slightly ajar—you can go WEST or IN to climb inside the Kitchen.'),
+      [OBJ_BEHIND]: packStr('You are behind the white house. A small rear window is slightly ajar - you can go WEST or IN to climb inside the Kitchen.'),
       [OBJ_KITCHEN]: packStr('You are in the kitchen of the white house. A wooden staircase climbs UP to the Attic, a doorway leads WEST to the Living Room, and the window leads EAST/OUT.'),
       [OBJ_LIVING]: packStr('You are in the living room. An ornate wooden trophy case gleams beside the wall, and a sturdy trap door opens DOWN into the shadows. A doorway leads EAST to the Kitchen.'),
       [OBJ_ATTIC]: packStr('This is the attic. Dust motes drift through a sliver of light from the eaves. The only exit is a creaking stairway leading DOWN.'),
@@ -288,7 +288,7 @@
       [OBJ_LEAFLET]: packStr('WELCOME TO ZORK MAP EXPLORER (Built-In Z3 Demo)!\nThis demo runs on genuine Z-Machine v3 bytecode. Explore the house, grab the brass lantern and elvish sword in the Living Room, light the lamp, descend into the Cellar, and claim the Jeweled Chalice in the Troll Room!'),
       [OBJ_LAMP]: packStr('A heavy battery-powered brass lantern. Type "light lamp" to illuminate dark underground rooms!'),
       [OBJ_SWORD]: packStr('An elvish sword of great antiquity, glowing with a faint silvery-blue sheen.'),
-      [OBJ_ROPE]: packStr('A sturdy coil of hemp rope—every seasoned subterranean explorer carries one.'),
+      [OBJ_ROPE]: packStr('A sturdy coil of hemp rope - every seasoned subterranean explorer carries one.'),
       [OBJ_CHALICE]: packStr('A magnificent silver-and-ruby chalice! Carrying it proves you conquered the White House Cellar!')
     };
 
@@ -418,7 +418,7 @@
     asm.store(G_SCORE, S(0));
     asm.store(G_TURNS, S(0));
 
-    asm.print('WHITE HOUSE CELLAR — Built-In Z-Machine v3 Demo\n');
+    asm.print('WHITE HOUSE CELLAR - Built-In Z-Machine v3 Demo\n');
     asm.print('Running live on pure JavaScript Z-Machine v3 bytecode.\n');
     asm.print('Drop any Infocom Zork file (.dat, .z3, .z5, .z8, .zblorb) onto the window anytime!\n');
     asm.call(RT_DESCRIBE, [], 0);
@@ -552,9 +552,18 @@
     asm.je([V(G_TARGET), S(OBJ_CHALICE)], false, 'score_normal');
     asm.add(V(G_SCORE), S(20), G_SCORE);
     asm.print('*** You claimed the Jeweled Chalice! (+20 points) ***\n');
-    asm.jump('main_loop');
+    asm.jump('check_win');
     asm.label('score_normal');
     asm.add(V(G_SCORE), S(10), G_SCORE);
+    asm.label('check_win');
+    asm.je([V(G_SCORE), S(60)], false, 'main_loop');
+    asm.print('\n========================================\n');
+    asm.print('*** CONGRATULATIONS! DEMO COMPLETE! ***\n');
+    asm.print('You collected all 5 treasures for a perfect 60/60 score in ');
+    asm.printNum(V(G_TURNS));
+    asm.print(' moves!\n');
+    asm.print('Feel free to keep exploring the Live Map, or drop any Infocom Zork file (.dat, .z3-.z8, .zblorb) onto the window to start a full adventure.\n');
+    asm.print('========================================\n');
     asm.jump('main_loop');
 
     // --- Drop ---
@@ -612,6 +621,8 @@
     asm.print(' of a possible 60, in ');
     asm.printNum(V(G_TURNS));
     asm.print(' moves.\n');
+    asm.je([V(G_SCORE), S(60)], false, 'main_loop');
+    asm.print('*** Demo Complete! You have earned the maximum score of 60/60! ***\n');
     asm.jump('main_loop');
 
     asm.label('do_save');

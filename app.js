@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  const APP_VERSION = 'v1.2';
+  const APP_VERSION = 'v1.3';
   const GITHUB_OWNER = 'nclinch';
   const GITHUB_REPO = 'ZorkMapExplorer';
   const GITHUB_REPO_URL = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}`;
