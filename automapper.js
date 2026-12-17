@@ -1069,22 +1069,40 @@
       const maxY = Math.max(...ys);
 
       const lines = [`=== AUTO-MAP · LEVEL ${z >= 0 ? '+' + z : z} (${this.layoutMode.toUpperCase()} · [@] = You) ===`];
+      const legendItems = [];
       for (let y = minY; y <= maxY; y++) {
         let row = '';
+        let connRow = '';
         for (let x = minX; x <= maxX; x++) {
           const n = placed.get(`${x},${y}`);
           if (n) {
             const sym = n.key === this.currentKey ? '[@]' : `[${(n.name[0] || '?').toUpperCase()}]`;
+            legendItems.push(`${sym} ${n.name}`);
             const hasEast = Object.values(n.exits || {}).some((tk) => {
               const p = posOf.get(tk);
               return p && p.x === x + 1 && p.y === y;
-            });
+            }) || (placed.has(`${x + 1},${y}`) && Object.values(placed.get(`${x + 1},${y}`).exits || {}).includes(n.key));
             row += sym + (hasEast ? '─' : ' ');
+
+            const southNeighbor = placed.get(`${x},${y + 1}`);
+            const hasSouth = Boolean(southNeighbor) && (
+              Object.values(n.exits || {}).includes(southNeighbor.key) ||
+              Object.values(southNeighbor.exits || {}).includes(n.key)
+            );
+            connRow += hasSouth ? ' │  ' : '    ';
           } else {
             row += '    ';
+            connRow += '    ';
           }
         }
         lines.push(row.trimEnd());
+        if (y < maxY && connRow.trim().length > 0) {
+          lines.push(connRow.trimEnd());
+        }
+      }
+      if (legendItems.length > 0) {
+        lines.push('');
+        lines.push('Rooms: ' + legendItems.join('  ·  '));
       }
 
       // Append non-Euclidean / 1-way / bent edge notes for full clarity
