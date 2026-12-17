@@ -48,6 +48,30 @@ body {
   display: none !important;
 }
 
+.svg-sprite-defs {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.brass-lantern-icon {
+  display: inline-block;
+  flex-shrink: 0;
+  vertical-align: middle;
+  filter: drop-shadow(0 0 6px rgba(245, 158, 11, 0.45));
+}
+.brass-lantern-icon.sm { width: 16px; height: 16px; }
+.brass-lantern-icon.md { width: 32px; height: 32px; }
+.brass-lantern-icon.lg { width: 52px; height: 52px; }
+
+.btn-with-icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
 /* App Shell */
 .app-shell {
   display: flex;

@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  const APP_VERSION = 'v1.1';
+  const APP_VERSION = 'v1.2';
   const GITHUB_OWNER = 'nclinch';
   const GITHUB_REPO = 'ZorkMapExplorer';
   const GITHUB_REPO_URL = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}`;
@@ -1577,20 +1577,23 @@
         this.el.mapNodes.appendChild(g);
       }
 
-      // 3. Draw pulsing player lantern beacon on current room
+      // 3. Draw pulsing player brass lantern beacon on current room
       if (curNode && curNode.z === viewingFloor) {
         const cx = curNode.x * STEP_X;
         const cy = curNode.y * STEP_Y;
         const pg = this._svgEl('g', { transform: `translate(${cx.toFixed(1)}, ${(cy - HALF_H - 10).toFixed(1)})`, style: 'pointer-events:none;' });
         pg.appendChild(this._svgEl('circle', { cx: 0, cy: 0, r: 14, class: 'player-pulse-ring' }));
         pg.appendChild(this._svgEl('circle', {
-          cx: 0, cy: 0, r: 11, fill: '#f59e0b', stroke: '#fff', 'stroke-width': 2, filter: 'url(#glowAmber)'
+          cx: 0, cy: 0, r: 11.5, fill: '#1b2230', stroke: '#fbbf24', 'stroke-width': 2, filter: 'url(#glowAmber)'
         }));
-        const txt = this._svgEl('text', {
-          x: 0, y: 0.5, 'font-size': 11, 'text-anchor': 'middle', 'dominant-baseline': 'central'
-        });
-        txt.textContent = '🏮';
-        pg.appendChild(txt);
+        // Self-contained vector brass lantern (stays crisp in exported SVG files too)
+        const lg = this._svgEl('g', { transform: 'translate(-7.5, -7.8) scale(0.47)' });
+        lg.appendChild(this._svgEl('path', { d: 'M10 10.5C10 6.5 12.5 5 16 5s6 1.5 6 5.5', fill: 'none', stroke: '#fbbf24', 'stroke-width': 2, 'stroke-linecap': 'round' }));
+        lg.appendChild(this._svgEl('path', { d: 'M11 8h10l1.5 2.5h-13z', fill: '#d97706' }));
+        lg.appendChild(this._svgEl('rect', { x: 10.8, y: 10.5, width: 10.4, height: 11.5, rx: 3, fill: '#fde047', stroke: '#f59e0b', 'stroke-width': 1.4 }));
+        lg.appendChild(this._svgEl('path', { d: 'M16 12.8c1.7 2.1 2.2 3.5 2.2 4.7a2.2 2.2 0 0 1-4.4 0c0-1.2.5-2.6 2.2-4.7z', fill: '#ffffff' }));
+        lg.appendChild(this._svgEl('path', { d: 'M10 22.5h12l1.4 4.5H8.6z', fill: '#b45309', stroke: '#fbbf24', 'stroke-width': 1.1, 'stroke-linejoin': 'round' }));
+        pg.appendChild(lg);
         this.el.mapPlayer.appendChild(pg);
       }
 
