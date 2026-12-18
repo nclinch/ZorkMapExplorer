@@ -198,8 +198,9 @@
       const key = this.makeKey(info);
       const prevKey = this.currentKey;
       const dir = parseCommandDirection(lastCommand);
-      const looksDark = /pitch\s+black|too\s+dark|eaten\s+by\s+a\s+grue/i.test(outputText || '');
-      const itemNames = (info.roomObjects || []).map((o) => o.name);
+      const isDarkTitle = /^(darkness|pitch\s+black)$/i.test((info.locationName || '').trim());
+      const looksDark = isDarkTitle || /pitch\s+black|too\s+dark|eaten\s+by\s+a\s+grue/i.test(outputText || '');
+      const itemNames = looksDark ? [] : (info.roomObjects || []).map((o) => o.name);
 
       // First room ever observed
       if (!prevKey) {

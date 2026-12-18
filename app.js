@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  const APP_VERSION = 'v1.7';
+  const APP_VERSION = 'v1.8';
   const GITHUB_OWNER = 'nclinch';
   const GITHUB_REPO = 'ZorkMapExplorer';
   const GITHUB_REPO_URL = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}`;
@@ -260,6 +260,7 @@
       this.liveInfo = null;
       this.reportedScoreOverride = null;
       this.reportedScoreBase = null;
+      this.reportedInventoryItems = [];
 
       this.history = [];
       this.historyIdx = -1;
@@ -271,6 +272,7 @@
       this.litIds = new Set();
       this.revealedChildIds = new Set();
       this.readIds = new Set();
+      this.wornIds = new Set();
 
       // Map camera & drag state
       this.arrangeMode = false;
@@ -662,11 +664,13 @@
       this.pendingCommand = null;
       this.reportedScoreOverride = null;
       this.reportedScoreBase = null;
+      this.reportedInventoryItems = [];
       this.openedIds.clear();
       this.immovableIds.clear();
       this.litIds.clear();
       this.revealedChildIds.clear();
       this.readIds.clear();
+      this.wornIds.clear();
 
       try {
         this.vm = new window.ZMachine(bytes, {
@@ -677,11 +681,13 @@
           onRestart: () => {
             this.reportedScoreOverride = null;
             this.reportedScoreBase = null;
+            this.reportedInventoryItems = [];
             this.openedIds.clear();
             this.immovableIds.clear();
             this.litIds.clear();
             this.revealedChildIds.clear();
             this.readIds.clear();
+            this.wornIds.clear();
             if (this.mapper) {
               this.mapper.reset();
               try { localStorage.removeItem(this._mapKey()); } catch (_) {}
@@ -731,11 +737,13 @@
       this.lastOutputChunk = '';
       this.reportedScoreOverride = null;
       this.reportedScoreBase = null;
+      this.reportedInventoryItems = [];
       this.openedIds.clear();
       this.immovableIds.clear();
       this.litIds.clear();
       this.revealedChildIds.clear();
       this.readIds.clear();
+      this.wornIds.clear();
       if (this.mapper) {
         this.mapper.reset();
         try { localStorage.removeItem(this._mapKey()); } catch (_) {}
@@ -895,21 +903,53 @@
     learnFromTurn(cmd, outputText, info) {
       const text = (outputText || '').toLowerCase();
       const lowerCmd = (cmd || '').trim().toLowerCase();
+      const isDarkTitle = /^(darkness|pitch\s+black)$/i.test((info.locationName || '').trim());
+      const isDarkText = /pitch\s+black|too\s+dark\s+to\s+see|eaten\s+by\s+a\s+grue/i.test(text);
       const allContainers = [...(info.roomObjects || []), ...(info.inventory || [])];
+      const commonWords = new Set([
+        'a', 'an', 'the', 'is', 'am', 'are', 'was', 'were', 'be', 'it', 'its', 'in', 'on', 'at', 'by', 'of', 'to',
+        'for', 'and', 'or', 'but', 'not', 'no', 'you', 'your', 'me', 'my', 'he', 'him', 'his', 'she', 'her', 'we',
+        'our', 'they', 'them', 'this', 'that', 'what', 'which', 'who', 'can', 'will', 'all', 'one', 'out', 'has',
+        'had', 'have', 'see', 'way', 'get', 'put', 'say', 'use', 'too', 'now', 'new', 'old', 'how', 'may'
+      ]);
 
-      // Detect any child objects inside containers that were explicitly mentioned in the output text
-      for (const parent of allContainers) {
-        for (const child of parent.children || []) {
-          const escaped = child.cmdName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-          const re = new RegExp(`\\b${escaped}\\b`, 'i');
-          if (re.test(text)) {
-            this.revealedChildIds.add(child.id);
-            this.openedIds.add(parent.id);
+      // Detect any child objects inside containers that were explicitly mentioned in visible output text
+      if (!isDarkTitle && !isDarkText && text) {
+        for (const parent of allContainers) {
+          for (const child of parent.children || []) {
+            const fullName = (child.name || '').trim().toLowerCase();
+            const cmdName = (child.cmdName || '').trim().toLowerCase();
+            let mentioned = false;
+            if (fullName && fullName.length >= 3 && !commonWords.has(fullName)) {
+              const escFull = fullName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+              mentioned = new RegExp(`\\b${escFull}\\b`, 'i').test(text);
+            }
+            if (!mentioned && cmdName && cmdName.length >= 3 && !commonWords.has(cmdName)) {
+              const escCmd = cmdName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+              mentioned = new RegExp(`\\b${escCmd}\\b`, 'i').test(text);
+            }
+            if (mentioned) {
+              this.revealedChildIds.add(child.id);
+              this.openedIds.add(parent.id);
+            }
           }
         }
       }
 
       if (!lowerCmd) return;
+
+      if (/^(i|inv|invent|inventory)$/.test(lowerCmd)) {
+        this.reportedInventoryItems = this.parseReportedInventory(outputText, info.inventory || []);
+        for (const item of info.inventory || []) {
+          const esc = (item.name || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          if (esc && new RegExp(`${esc}\\s*\\(being worn\\)`, 'i').test(text)) {
+            this.wornIds.add(item.id);
+          } else {
+            this.wornIds.delete(item.id);
+          }
+        }
+        return;
+      }
 
       const findMentionedObj = () => {
         const flat = [
@@ -918,8 +958,9 @@
           ...(info.roomObjects || []).flatMap((o) => o.children || []),
           ...(info.inventory || []).flatMap((o) => o.children || [])
         ];
-        return flat.find(
-          (o) => lowerCmd.includes(o.cmdName.toLowerCase()) || lowerCmd.includes(o.name.toLowerCase())
+        return (
+          flat.find((o) => lowerCmd.includes(o.cmdName.toLowerCase()) || lowerCmd.includes(o.name.toLowerCase())) ||
+          flat.find((o) => text.includes(`(${o.name.toLowerCase()})`) || text.includes(`wearing ${o.name.toLowerCase()}`))
         );
       };
 
@@ -927,15 +968,21 @@
       if (!matched) return;
 
       if (/^(take|get)\b/.test(lowerCmd)) {
-        if (/anchored|fixed in place|too heavy|hardly portable|can't take|cannot take|can't move|wouldn't|not portable|silly/.test(text)) {
+        if (/anchored|fixed in place|too heavy|hardly portable|can't take|cannot take|can't move|wouldn't|not portable|silly|not bloody likely|what a concept|can't be serious|you are in it|you're in it|absurd|ridiculous|impossible/.test(text)) {
           this.immovableIds.add(matched.id);
         }
       } else if (/^open\b/.test(lowerCmd)) {
-        if (!/locked|boarded|won't|can't|cannot|already closed|doesn't|nothing/.test(text)) {
+        if (/already\s+open\b/.test(text)) {
+          this.openedIds.add(matched.id);
+        } else if (/(?:already|still)\s+closed\b/.test(text)) {
+          this.openedIds.delete(matched.id);
+        } else if (!/locked|boarded|won't|can't|cannot|couldn't|unable|hard to|unless you|not wearing|aren't wearing|need to|must be|have to|difficult|impossible|doesn't|don't|too dark|nothing/.test(text)) {
           this.openedIds.add(matched.id);
         }
       } else if (/^close\b/.test(lowerCmd)) {
-        if (/closed/.test(text)) {
+        if (/(?:already|still)\s+closed\b/.test(text)) {
+          this.openedIds.delete(matched.id);
+        } else if (/\bclosed\b/.test(text) && !/hard to|unless you|not wearing|aren't wearing|can't|cannot|couldn't|won't|unable|too dark/.test(text)) {
           this.openedIds.delete(matched.id);
         }
       } else if (/^(light|turn on)\b/.test(lowerCmd)) {
@@ -946,6 +993,18 @@
         if (/now off|extinguish|dark|out/.test(text)) {
           this.litIds.delete(matched.id);
         }
+      } else if (/^(wear|put on|don)\b/.test(lowerCmd)) {
+        if (/now wearing|already wearing|put .* on/.test(text) && !/can't|cannot|won't|couldn't|too dark/.test(text)) {
+          this.wornIds.add(matched.id);
+        }
+      } else if (/^(remove|take off|doff)\b/.test(lowerCmd)) {
+        if (/take .* off|removed|no longer wearing|aren't wearing|not wearing/.test(text) && !/can't|cannot|won't|couldn't|too dark/.test(text)) {
+          this.wornIds.delete(matched.id);
+        }
+      } else if (/^drop\b/.test(lowerCmd)) {
+        if (/\bdropped\b/.test(text)) {
+          this.wornIds.delete(matched.id);
+        }
       } else if (/^read\b/.test(lowerCmd)) {
         this.readIds.add(matched.id);
       }
@@ -955,21 +1014,21 @@
     classifyObject(obj) {
       const n = (obj.name || '').toLowerCase();
       const isImmovable = this.immovableIds.has(obj.id);
-      if (/\b(door|window|gate|grate|grating|hatch|trap\s*door|lid|curtain)\b/.test(n)) {
+      if (/\b(door|window|gate|grate|grating|hatch|trap\s*door|lid|curtain|curtains|drapes|blinds|shade|shades)\b/.test(n)) {
         return { kind: 'door', badge: 'Door', icon: '🚪', order: 3 };
       }
       if (/\b(troll|thief|cyclops|guard|bat|ghost|spirits|gnome|wizard|dragon|monster|man|woman|robot|sailor|skeleton)\b/.test(n)) {
         return { kind: 'npc', badge: 'Character', icon: '👤', order: 2 };
       }
       if (
-        /\b(mailbox|trophy\s*case|case|cabinet|drawer|safe|desk|coffin|basket|fridge|refrigerator|locker|sack|bag|bottle|box|chest|egg|buoy|trunk|pouch|jar|crate|urn)\b/.test(n) ||
+        /\b(mailbox|trophy\s*case|case|cabinet|drawer|safe|desk|coffin|basket|fridge|refrigerator|locker|sack|bag|bottle|box|chest|egg|buoy|trunk|pouch|jar|crate|urn|satchel|backpack|handbag|purse|wallet)\b/.test(n) ||
         obj.hasChildren
       ) {
         return { kind: 'container', badge: 'Container', icon: '📦', order: 2 };
       }
       if (
         isImmovable ||
-        /\b(rug|carpet|mat|leaves|sign|plaque|engraving|inscription|graffiti|notice|label|prayer|poster|button|switch|knob|lever|handle|bolt|valve|wheel|dial|tree|oak|pine|house|forest|river|dam|chimney|fireplace|stair|stairs|staircase|ladder|table|altar|pedestal|machine|panel|wall|chasm|bridge|statue|mirror|pool|well|slide|railing|tracks|fountain|ground|floor|sky|ceiling|boards|boarded|bodies|pile|heap|stream|lake|reservoir|rainbow|cliff|ledge|canyon)\b/.test(n)
+        /\b(rug|carpet|mat|leaves|sign|plaque|engraving|inscription|graffiti|notice|label|prayer|poster|button|switch|knob|lever|handle|bolt|valve|wheel|dial|tree|oak|pine|house|forest|river|dam|chimney|fireplace|stair|stairs|staircase|ladder|table|altar|pedestal|machine|panel|wall|chasm|bridge|statue|mirror|pool|well|slide|railing|tracks|fountain|ground|floor|sky|ceiling|boards|boarded|bodies|pile|heap|stream|lake|reservoir|rainbow|cliff|ledge|canyon|bed|chair|sofa|couch|bench|stool|counter|shelf|bookcase|closet|wardrobe|washbasin|basin|sink|bathtub|shower|toilet|telephone|phone|wallpaper|name)\b/.test(n)
       ) {
         return { kind: 'fixture', badge: 'Fixture', icon: '🔹', order: 4 };
       }
@@ -985,10 +1044,10 @@
       const isLit = this.litIds.has(obj.id);
       const hasTurnOn = this.vm && this.vm.lookupDictionary('turn') !== 0 && this.vm.lookupDictionary('on') !== 0;
 
-      const isDoor = /\b(door|window|gate|grate|grating|hatch|trap\s*door|lid|curtain)\b/.test(n);
+      const isDoor = /\b(door|window|gate|grate|grating|hatch|trap\s*door|lid|curtain|curtains|drapes|blinds|shade|shades)\b/.test(n);
       const isMoveableCover = /\b(rug|carpet|mat|leaves)\b/.test(n);
       const isFixedContainer = /\b(mailbox|trophy\s*case|case|cabinet|drawer|safe|desk|altar|pedestal|coffin|basket|machine|panel|control|fridge|refrigerator|locker)\b/.test(n);
-      const isPortableContainer = /\b(sack|bag|bottle|box|chest|egg|buoy|trunk|pouch|jar|crate|urn)\b/.test(n);
+      const isPortableContainer = /\b(sack|bag|bottle|box|chest|egg|buoy|trunk|pouch|jar|crate|urn|gown|robe|satchel|backpack|handbag|purse|wallet)\b/.test(n);
       const isFixedReadable = /\b(sign|plaque|engraving|inscription|graffiti|notice|label|prayer|poster)\b/.test(n);
       const isReadable = /\b(leaflet|book|guide|manual|note|letter|paper|scroll|newspaper|map|matchbook|pamphlet|diary|journal|booklet|tube)\b/.test(n);
       const isLight = /\b(lantern|lamp|torch|candle|candles|flashlight|matches|matchbook)\b/.test(n);
@@ -999,7 +1058,11 @@
       const isNpc = /\b(troll|thief|cyclops|guard|bat|ghost|spirits|gnome|wizard|dragon|monster|man|woman|robot|sailor|skeleton)\b/.test(n);
       const isEdible = /\b(lunch|garlic|food|sandwich|bread|apple|cake|clove)\b/.test(n);
       const isDrinkable = /\b(water|potion|wine|ale|elixir)\b/.test(n);
-      const isFixedScenery = /\b(house|forest|river|dam|chimney|fireplace|stair|stairs|staircase|ladder|table|wall|chasm|bridge|statue|mirror|pool|well|slide|railing|tracks|fountain|ground|floor|sky|ceiling|boards|boarded|skeleton|bodies|pile|heap|river|stream|lake|reservoir|rainbow|cliff|ledge|canyon)\b/.test(n);
+      const hasWearVerb = this.vm && this.vm.lookupDictionary('wear') !== 0;
+      const hasRemoveVerb = this.vm && this.vm.lookupDictionary('remove') !== 0;
+      const isWearable = hasWearVerb && /\b(gown|robe|coat|jacket|shirt|pants|trousers|cloak|cape|hat|helmet|boots|shoes|gloves|ring|scarf|suit|armor|armour|tunic|dress|vest|apron|belt|glasses|goggles|mask|watch|necklace|amulet)\b/.test(n);
+      const isWorn = this.wornIds.has(obj.id);
+      const isFixedScenery = /\b(house|forest|river|dam|chimney|fireplace|stair|stairs|staircase|ladder|table|wall|chasm|bridge|statue|mirror|pool|well|slide|railing|tracks|fountain|ground|floor|sky|ceiling|boards|boarded|skeleton|bodies|pile|heap|river|stream|lake|reservoir|rainbow|cliff|ledge|canyon|bed|chair|sofa|couch|bench|stool|counter|shelf|bookcase|closet|wardrobe|washbasin|basin|sink|bathtub|shower|toilet|telephone|phone|wallpaper|name)\b/.test(n);
 
       const actions = [];
 
@@ -1021,6 +1084,9 @@
             });
           }
         }
+        if (isWearable && !isWorn) {
+          actions.push({ label: 'Wear', cmd: `wear ${target}`, icon: '👕', primary: true });
+        }
         if (isReadable) {
           actions.push({ label: 'Read', cmd: `read ${target}`, icon: '📖', primary: !this.readIds.has(obj.id) });
         }
@@ -1028,8 +1094,11 @@
           actions.push(
             isOpened
               ? { label: 'Close', cmd: `close ${target}`, icon: '📪' }
-              : { label: 'Open', cmd: `open ${target}`, icon: '📦', primary: true }
+              : { label: 'Open', cmd: `open ${target}`, icon: '📦', primary: !isWearable || isWorn }
           );
+        }
+        if (isWearable && isWorn && hasRemoveVerb) {
+          actions.push({ label: 'Remove', cmd: `remove ${target}`, icon: '👕' });
         }
         if (isEdible) actions.push({ label: 'Eat', cmd: `eat ${target}`, icon: '🍽️' });
         if (isDrinkable) actions.push({ label: 'Drink', cmd: `drink ${target}`, icon: '💧' });
@@ -1129,8 +1198,16 @@
       return actions;
     }
 
-    /** Flatten visible room objects + revealed items inside open containers */
+    isCurrentRoomDark() {
+      const node = this.mapper ? this.mapper.getCurrentNode() : null;
+      if (node && node.isDark) return true;
+      const locName = (this.liveInfo && this.liveInfo.locationName) || '';
+      return /^(darkness|pitch\s+black)$/i.test(locName.trim());
+    }
+
+    /** Flatten visible room objects + revealed items inside open containers (hidden when pitch black) */
     getVisibleRoomEntries() {
+      if (this.isCurrentRoomDark()) return [];
       const out = [];
       for (const obj of (this.liveInfo && this.liveInfo.roomObjects) || []) {
         out.push({ obj, containerName: null });
@@ -1178,11 +1255,13 @@
         }
       }
 
-      // Prioritize revealed items inside containers (e.g. "take leaflet" right after "open mailbox")
+      // Prioritize revealed items inside containers (e.g. "take leaflet" right after "open mailbox"),
+      // then sort visible room entries so takeable items appear before doors and fixtures.
       const entries = this.getVisibleRoomEntries();
+      const byOrder = (a, b) => this.classifyObject(a.obj).order - this.classifyObject(b.obj).order;
       const revealedFirst = [
-        ...entries.filter((e) => e.containerName !== null),
-        ...entries.filter((e) => e.containerName === null)
+        ...entries.filter((e) => e.containerName !== null).sort(byOrder),
+        ...entries.filter((e) => e.containerName === null).sort(byOrder)
       ];
 
       let objChipCount = 0;
@@ -1247,19 +1326,79 @@
       });
     }
 
+    /**
+     * Parse inventory command output for extra status/gag items that a story prints
+     * without storing them as children of the player object (e.g. HHGG's "a splitting headache" / "no tea").
+     */
+    parseReportedInventory(outputText, liveInv) {
+      const rawLines = String(outputText || '').replace(/\r/g, '').split('\n');
+      const normalize = (s) =>
+        String(s || '')
+          .replace(/\s*\([^)]*\)\s*/g, ' ')
+          .replace(/[.!,;:]+$/g, '')
+          .replace(/^(a|an|the)\s+/i, '')
+          .trim()
+          .toLowerCase();
+
+      const liveNames = new Set((liveInv || []).map((o) => normalize(o.name)));
+      const reported = [];
+      let inList = false;
+      let baseIndent = null;
+
+      for (const rawLine of rawLines) {
+        const trimmed = rawLine.trim();
+        if (!trimmed || trimmed === '>') {
+          if (inList && reported.length > 0 && !trimmed) break;
+          continue;
+        }
+        if (/^(?:you\s+(?:are\s+(?:carrying|holding)|have)|inventory)\s*:?\s*$/i.test(trimmed)) {
+          inList = true;
+          baseIndent = null;
+          continue;
+        }
+        if (!inList) continue;
+        if (/^(?:you\s+(?:are\s+(?:carrying|holding)|have)\s+nothing|nothing|empty[- ]handed)\.?$/i.test(trimmed)) {
+          break;
+        }
+        if (/\bcontains?:$/i.test(trimmed)) {
+          continue;
+        }
+
+        const indent = rawLine.length - rawLine.trimStart().length;
+        if (baseIndent === null) baseIndent = indent;
+        if (indent > baseIndent) continue; // skip nested container contents
+
+        const norm = normalize(trimmed);
+        if (!norm || liveNames.has(norm)) continue;
+
+        const isNegated = /^no\s+/i.test(trimmed);
+        let examCmd = null;
+        if (!isNegated && this.vm && typeof this.vm.getParsableName === 'function') {
+          const parsed = this.vm.getParsableName(trimmed.replace(/\([^)]*\)/g, ''), false);
+          if (parsed && this.vm.lookupDictionary(parsed) !== 0) {
+            examCmd = `examine ${parsed}`;
+          }
+        }
+        reported.push({ label: trimmed, isNegated, examCmd });
+      }
+      return reported;
+    }
+
     renderInventoryHud() {
       const inv = (this.liveInfo && this.liveInfo.inventory) || [];
-      this.el.invCount.textContent = String(inv.length);
+      const reported = this.reportedInventoryItems || [];
+      const total = inv.length + reported.length;
+      this.el.invCount.textContent = String(total);
       this.el.inventoryList.innerHTML = '';
 
-      if (inv.length === 0) {
+      if (total === 0) {
         this.el.inventoryList.innerHTML =
           '<div class="empty-state">No carried items detected in Z-Machine memory yet. Type <code>i</code> to confirm.</div>';
         return;
       }
 
       for (const item of inv) {
-        const actions = this.getSmartActionsForObject(item, 'inventory').slice(0, 3);
+        const actions = this.getSmartActionsForObject(item, 'inventory').slice(0, 4);
         const row = document.createElement('div');
         row.className = 'obj-row';
         const btnsHtml = actions
@@ -1278,6 +1417,26 @@
         });
         this.el.inventoryList.appendChild(row);
       }
+
+      for (const rep of reported) {
+        const row = document.createElement('div');
+        row.className = 'obj-row';
+        const actionHtml = rep.examCmd
+          ? `<div class="obj-actions"><button type="button" class="obj-action-btn" title="${this.esc(rep.examCmd)}">Exam</button></div>`
+          : '';
+        row.innerHTML = `
+          <div class="obj-title-wrap">
+            <span class="obj-name">${this.esc(rep.label)}</span>
+            <span class="obj-kind-badge">Reported</span>
+          </div>
+          ${actionHtml}
+        `;
+        if (rep.examCmd) {
+          const btn = row.querySelector('.obj-action-btn');
+          if (btn) btn.addEventListener('click', () => this.sendCommand(rep.examCmd));
+        }
+        this.el.inventoryList.appendChild(row);
+      }
     }
 
     renderRoomObjectsHud() {
@@ -1286,8 +1445,9 @@
       this.el.roomObjectsList.innerHTML = '';
 
       if (entries.length === 0) {
-        this.el.roomObjectsList.innerHTML =
-          '<div class="empty-state">No notable items, containers, or fixtures detected here.</div>';
+        this.el.roomObjectsList.innerHTML = this.isCurrentRoomDark()
+          ? '<div class="empty-state">It is too dark to see what is here.</div>'
+          : '<div class="empty-state">No notable items, containers, or fixtures detected here.</div>';
         return;
       }
 
@@ -2041,6 +2201,8 @@
         this.lastOutputChunk = '';
         this.reportedScoreOverride = null;
         this.reportedScoreBase = null;
+        this.reportedInventoryItems = [];
+        this.wornIds.clear();
         this.observeAfterRun(null);
         this.recenterOnPlayer();
         this.appendSystemLog('⏮ Quick Save restored!', 'success');
@@ -2080,6 +2242,8 @@
         this.lastOutputChunk = '';
         this.reportedScoreOverride = null;
         this.reportedScoreBase = null;
+        this.reportedInventoryItems = [];
+        this.wornIds.clear();
         this.observeAfterRun(null);
         this.recenterOnPlayer();
         this.appendSystemLog(`Imported save file "${file.name}" successfully!`, 'success');
@@ -2370,7 +2534,7 @@
       }
       const lower = val.toLowerCase();
       const objNames = [
-        ...((this.liveInfo && this.liveInfo.roomObjects) || []).map((o) => o.cmdName || o.name),
+        ...(this.isCurrentRoomDark() ? [] : ((this.liveInfo && this.liveInfo.roomObjects) || []).map((o) => o.cmdName || o.name)),
         ...((this.liveInfo && this.liveInfo.inventory) || []).map((o) => o.cmdName || o.name)
       ];
       const base = [

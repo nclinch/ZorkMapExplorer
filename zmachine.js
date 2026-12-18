@@ -555,19 +555,21 @@
         }
       }
 
-      // Direct objects in current room (excluding the player object, including when player is inside a vehicle/bed)
+      // Direct objects in current room (excluding the player object, pronoun/abstract pseudo-objects, and room self-references)
       const rawRoom = [];
+      const pseudoNameRe = /^(it|them|him|her|you|me|us|myself|yourself|himself|herself|themselves|ourselves|someone|somebody|something|nothing|everything|anything|name)$/i;
       if (locationId > 0) {
+        const locObjNameLower = (this.getObjectName(locationId) || '').trim().toLowerCase();
         for (const cid of this.getChildren(locationId)) {
           if (cid === playerObj) continue;
           const nm = this.getObjectName(cid);
-          if (nm) {
-            const sub = this.getChildren(cid)
-              .filter((sid) => sid !== playerObj)
-              .map((sid) => ({ id: sid, name: this.getObjectName(sid) }))
-              .filter((s) => s.name);
-            rawRoom.push({ id: cid, name: nm, hasChildren: sub.length > 0, children: sub });
-          }
+          const nmLower = nm.trim().toLowerCase();
+          if (!nmLower || pseudoNameRe.test(nmLower) || (locObjNameLower && nmLower === locObjNameLower)) continue;
+          const sub = this.getChildren(cid)
+            .filter((sid) => sid !== playerObj)
+            .map((sid) => ({ id: sid, name: this.getObjectName(sid) }))
+            .filter((s) => s.name && !pseudoNameRe.test(s.name.trim().toLowerCase()));
+          rawRoom.push({ id: cid, name: nm, hasChildren: sub.length > 0, children: sub });
         }
       }
 
@@ -822,13 +824,39 @@
     getParsableName(objName, includeAdjective = false) {
       if (!objName) return '';
       const maxWords = includeAdjective ? 2 : 1;
-      const stopWords = new Set(['a', 'an', 'the', 'of', 'some', 'with', 'in', 'on', 'for', 'to', 'and']);
-      const cleanWords = (segment) =>
+      const stopWords = new Set([
+        'a', 'an', 'the', 'of', 'some', 'any', 'with', 'in', 'on', 'at', 'by', 'for', 'to', 'and', 'or', 'but',
+        'from', 'into', 'onto', 'out', 'off', 'up', 'down', 'about', 'without',
+        'is', 'am', 'are', 'was', 'were', 'be', 'been', 'being',
+        'do', 'does', 'did', "don't", "doesn't", "didn't",
+        'have', 'has', 'had', 'can', "can't", 'could', 'will', "won't", 'would', 'should', 'shall', 'not', 'no',
+        'it', 'its', 'this', 'that', 'these', 'those',
+        'what', 'which', 'who', 'whom', 'whose', 'where', 'when', 'why', 'how',
+        'you', 'your', 'yours', 'me', 'my', 'mine', 'he', 'him', 'his', 'she', 'her', 'hers',
+        'we', 'us', 'our', 'ours', 'they', 'them', 'their', 'theirs'
+      ]);
+      const clauseStarters = new Set([
+        'which', 'that', 'who', 'whom', 'whose', 'where', 'when',
+        'your', 'my', 'his', 'her', 'their', 'our',
+        'you', 'me', 'he', 'she', 'we', 'they',
+        'is', 'was', 'are', 'were', "don't", "doesn't", "didn't", "can't", "won't"
+      ]);
+      const tokenize = (segment) =>
         segment
           .toLowerCase()
           .replace(/[^a-z0-9\s'-]/g, ' ')
           .split(/\s+/)
-          .filter((w) => w && !stopWords.has(w));
+          .filter(Boolean);
+      const cleanWords = (segment) => tokenize(segment).filter((w) => !stopWords.has(w));
+      const extractHeadWords = (segment) => {
+        const tokens = tokenize(segment);
+        const head = [];
+        for (const w of tokens) {
+          if (head.length > 0 && clauseStarters.has(w)) break;
+          if (!stopWords.has(w)) head.push(w);
+        }
+        return head;
+      };
 
       // Handle phrases like "pair of candles", "clove of garlic", "pile of leaves"
       const ofParts = objName.toLowerCase().split(/\bof\b/);
@@ -839,14 +867,21 @@
         if (beforeOf.length > 0) return beforeOf.slice(-maxWords).join(' ');
       }
 
-      const words = cleanWords(objName);
-      if (words.length === 0) return objName.trim().toLowerCase();
-
-      const dictWords = words.filter((w) => this.lookupDictionary(w) !== 0);
-      if (dictWords.length > 0) {
-        return dictWords.slice(-maxWords).join(' ');
+      const headWords = extractHeadWords(objName);
+      const headDictWords = headWords.filter((w) => this.lookupDictionary(w) !== 0);
+      if (headDictWords.length > 0) {
+        return headDictWords.slice(-maxWords).join(' ');
       }
-      return words[words.length - 1];
+
+      const words = cleanWords(objName);
+      if (words.length > 0) {
+        const dictWords = words.filter((w) => this.lookupDictionary(w) !== 0);
+        if (dictWords.length > 0) {
+          return dictWords.slice(-maxWords).join(' ');
+        }
+        return words[words.length - 1];
+      }
+      return objName.trim().toLowerCase();
     }
 
     /* ---------- Z-Character Text Decoding ---------- */
