@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  const APP_VERSION = 'v1.9';
+  const APP_VERSION = 'v1.10';
   const GITHUB_OWNER = 'nclinch';
   const GITHUB_REPO = 'ZorkMapExplorer';
   const GITHUB_REPO_URL = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}`;
@@ -273,6 +273,7 @@
       this.revealedChildIds = new Set();
       this.readIds = new Set();
       this.wornIds = new Set();
+      this.unopenableIds = new Set();
 
       // Map camera & drag state
       this.arrangeMode = false;
@@ -671,6 +672,7 @@
       this.revealedChildIds.clear();
       this.readIds.clear();
       this.wornIds.clear();
+      this.unopenableIds.clear();
 
       try {
         this.vm = new window.ZMachine(bytes, {
@@ -688,6 +690,7 @@
             this.revealedChildIds.clear();
             this.readIds.clear();
             this.wornIds.clear();
+            this.unopenableIds.clear();
             if (this.mapper) {
               this.mapper.reset();
               try { localStorage.removeItem(this._mapKey()); } catch (_) {}
@@ -744,6 +747,7 @@
       this.revealedChildIds.clear();
       this.readIds.clear();
       this.wornIds.clear();
+      this.unopenableIds.clear();
       if (this.mapper) {
         this.mapper.reset();
         try { localStorage.removeItem(this._mapKey()); } catch (_) {}
@@ -914,8 +918,11 @@
       ]);
 
       // Detect any child objects inside containers that were explicitly mentioned in visible output text
+      // (skip marking devices or known unopenable objects as "opened" when their attached parts are described).
+      const deviceRe = /\b(device|gadget|plotter|drive|circuit|board|computer|radio|scanner|sensor|meter|detector|beacon|transmitter|receiver|console|gun|rifle|blaster|engine|motor|generator|telephone|phone|watch|clock|camera|tool|wrench|screwdriver|pincer|awl|pliers|rasp|chipper)\b/i;
       if (!isDarkTitle && !isDarkText && text) {
         for (const parent of allContainers) {
+          const isPartParent = deviceRe.test(parent.name || '') || this.unopenableIds.has(parent.id);
           for (const child of parent.children || []) {
             const fullName = (child.name || '').trim().toLowerCase();
             const cmdName = (child.cmdName || '').trim().toLowerCase();
@@ -930,7 +937,9 @@
             }
             if (mentioned) {
               this.revealedChildIds.add(child.id);
-              this.openedIds.add(parent.id);
+              if (!isPartParent) {
+                this.openedIds.add(parent.id);
+              }
             }
           }
         }
@@ -993,6 +1002,9 @@
           this.openedIds.add(matched.id);
         } else if (/(?:already|still)\s+closed\b/.test(text)) {
           this.openedIds.delete(matched.id);
+        } else if (/\b(?:impossible|not openable|can't be opened|cannot be opened|doesn't open|don't know how to open|nothing to open)\b/.test(text)) {
+          this.openedIds.delete(matched.id);
+          this.unopenableIds.add(matched.id);
         } else if (!/locked|boarded|won't|can't|cannot|couldn't|unable|hard to|unless you|not wearing|aren't wearing|need to|must be|have to|difficult|impossible|doesn't|don't|too dark|nothing/.test(text)) {
           this.openedIds.add(matched.id);
         }
@@ -1031,15 +1043,18 @@
     classifyObject(obj) {
       const n = (obj.name || '').toLowerCase();
       const isImmovable = this.immovableIds.has(obj.id);
+      const isUnopenable = this.unopenableIds.has(obj.id);
+      const isDevice = /\b(device|gadget|plotter|drive|circuit|board|computer|radio|scanner|sensor|meter|detector|beacon|transmitter|receiver|console|gun|rifle|blaster|engine|motor|generator|telephone|phone|watch|clock|camera|tool|wrench|screwdriver|pincer|awl|pliers|rasp|chipper)\b/.test(n);
       if (/\b(door|window|gate|grate|grating|hatch|trap\s*door|lid|curtain|curtains|drapes|blinds|shade|shades)\b/.test(n)) {
         return { kind: 'door', badge: 'Door', icon: '🚪', order: 3 };
       }
-      if (/\b(troll|thief|cyclops|guard|bat|ghost|spirits|gnome|wizard|dragon|monster|man|woman|robot|sailor|skeleton)\b/.test(n)) {
+      if (/\b(troll|thief|cyclops|guard|bat|ghost|spirits|gnome|wizard|dragon|monster|man|woman|robot|sailor|skeleton|mr|mrs|ms|dr|prof|capt|captain|sir|lady|lord|king|queen|president|driver|officer|policeman|bartender|waiter|clerk|pilot)\b/.test(n)) {
         return { kind: 'npc', badge: 'Character', icon: '👤', order: 2 };
       }
       if (
-        /\b(mailbox|trophy\s*case|case|cabinet|drawer|safe|desk|coffin|basket|fridge|refrigerator|locker|sack|bag|bottle|box|chest|egg|buoy|trunk|pouch|jar|crate|urn|satchel|backpack|handbag|purse|wallet)\b/.test(n) ||
-        obj.hasChildren
+        !isUnopenable &&
+        (/\b(mailbox|trophy\s*case|case|cabinet|drawer|safe|desk|coffin|basket|fridge|refrigerator|locker|sack|bag|bottle|box|chest|egg|buoy|trunk|pouch|jar|crate|urn|satchel|backpack|handbag|purse|wallet)\b/.test(n) ||
+          (obj.hasChildren && !isDevice))
       ) {
         return { kind: 'container', badge: 'Container', icon: '📦', order: 2 };
       }
@@ -1058,9 +1073,11 @@
       const n = (obj.name || '').toLowerCase();
       const isOpened = this.openedIds.has(obj.id);
       const isImmovable = this.immovableIds.has(obj.id);
+      const isUnopenable = this.unopenableIds.has(obj.id);
       const isLit = this.litIds.has(obj.id);
       const hasTurnOn = this.vm && this.vm.lookupDictionary('turn') !== 0 && this.vm.lookupDictionary('on') !== 0;
 
+      const isDevice = /\b(device|gadget|plotter|drive|circuit|board|computer|radio|scanner|sensor|meter|detector|beacon|transmitter|receiver|console|gun|rifle|blaster|engine|motor|generator|telephone|phone|watch|clock|camera|tool|wrench|screwdriver|pincer|awl|pliers|rasp|chipper)\b/.test(n);
       const isDoor = /\b(door|window|gate|grate|grating|hatch|trap\s*door|lid|curtain|curtains|drapes|blinds|shade|shades)\b/.test(n);
       const isMoveableCover = /\b(rug|carpet|mat|leaves)\b/.test(n);
       const isFixedContainer = /\b(mailbox|trophy\s*case|case|cabinet|drawer|safe|desk|altar|pedestal|coffin|basket|machine|panel|control|fridge|refrigerator|locker)\b/.test(n);
@@ -1072,7 +1089,7 @@
       const isLever = /\b(lever|handle|cord|rope\s*pull|chain)\b/.test(n);
       const isBolt = /\b(bolt|valve|wheel|dial)\b/.test(n);
       const isTree = /\b(tree|oak|pine|branch)\b/.test(n);
-      const isNpc = /\b(troll|thief|cyclops|guard|bat|ghost|spirits|gnome|wizard|dragon|monster|man|woman|robot|sailor|skeleton)\b/.test(n);
+      const isNpc = /\b(troll|thief|cyclops|guard|bat|ghost|spirits|gnome|wizard|dragon|monster|man|woman|robot|sailor|skeleton|mr|mrs|ms|dr|prof|capt|captain|sir|lady|lord|king|queen|president|driver|officer|policeman|bartender|waiter|clerk|pilot)\b/.test(n);
       const isEdible = /\b(lunch|garlic|food|sandwich|bread|apple|cake|clove)\b/.test(n);
       const isDrinkable = /\b(water|potion|wine|ale|elixir)\b/.test(n);
       const hasWearVerb = this.vm && this.vm.lookupDictionary('wear') !== 0;
@@ -1107,7 +1124,7 @@
         if (isReadable) {
           actions.push({ label: 'Read', cmd: `read ${target}`, icon: '📖', primary: !this.readIds.has(obj.id) });
         }
-        if (isPortableContainer || obj.hasChildren) {
+        if (!isUnopenable && (isPortableContainer || (obj.hasChildren && !isDevice))) {
           actions.push(
             isOpened
               ? { label: 'Close', cmd: `close ${target}`, icon: '📪' }
@@ -1193,24 +1210,25 @@
       }
 
       if (isFixedScenery || isImmovable) {
-        if (obj.hasChildren && !isOpened) {
+        const canOpenScenery = obj.hasChildren && !isDevice && !isUnopenable && !isOpened;
+        if (canOpenScenery) {
           actions.push({ label: 'Open', cmd: `open ${target}`, icon: '📦', primary: true });
         }
-        actions.push({ label: 'Exam', cmd: `examine ${target}`, icon: '👁', primary: !obj.hasChildren });
+        actions.push({ label: 'Exam', cmd: `examine ${target}`, icon: '👁', primary: !canOpenScenery });
         return actions;
       }
 
-      // If an unknown object has children inside it, prefer Open if not yet opened
-      if (obj.hasChildren && !isPortableContainer && !isOpened) {
+      // If an unknown object has children inside it, prefer Open if not yet opened (unless it's a device/unopenable)
+      if (obj.hasChildren && !isDevice && !isUnopenable && !isPortableContainer && !isOpened) {
         actions.push({ label: 'Open', cmd: `open ${target}`, icon: '📦', primary: true });
         actions.push({ label: 'Exam', cmd: `examine ${target}`, icon: '👁' });
         return actions;
       }
 
-      // Takeable item (portable container, readable, treasure, gear, light)
+      // Takeable item (portable container, readable, treasure, gear, light, device)
       actions.push({ label: 'Take', cmd: `take ${target}`, icon: '✋', primary: true });
       if (isReadable) actions.push({ label: 'Read', cmd: `read ${target}`, icon: '📖' });
-      if (isPortableContainer && !isOpened) actions.push({ label: 'Open', cmd: `open ${target}`, icon: '📦' });
+      if (isPortableContainer && !isOpened && !isUnopenable) actions.push({ label: 'Open', cmd: `open ${target}`, icon: '📦' });
       actions.push({ label: 'Exam', cmd: `examine ${target}`, icon: '👁' });
       return actions;
     }
@@ -2264,6 +2282,7 @@
         this.reportedScoreBase = null;
         this.reportedInventoryItems = [];
         this.wornIds.clear();
+        this.unopenableIds.clear();
         this.observeAfterRun(null);
         this.recenterOnPlayer();
         this.appendSystemLog('⏮ Quick Save restored!', 'success');
@@ -2305,6 +2324,7 @@
         this.reportedScoreBase = null;
         this.reportedInventoryItems = [];
         this.wornIds.clear();
+        this.unopenableIds.clear();
         this.observeAfterRun(null);
         this.recenterOnPlayer();
         this.appendSystemLog(`Imported save file "${file.name}" successfully!`, 'success');
