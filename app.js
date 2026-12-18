@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  const APP_VERSION = 'v1.4';
+  const APP_VERSION = 'v1.5';
   const GITHUB_OWNER = 'nclinch';
   const GITHUB_REPO = 'ZorkMapExplorer';
   const GITHUB_REPO_URL = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}`;
@@ -422,13 +422,12 @@
       this.el.commandForm.addEventListener('submit', (e) => {
         e.preventDefault();
         this.cancelAutoWalk();
-        if (!this.vm) return;
+        if (!this.vm || !this.vm.waitingFor || this.vm.halted) return;
         const val = this.el.commandInput.value.trim();
-        if (!val && this.vm.waitingFor && this.vm.waitingFor.kind === 'read_char') {
-          this.sendCommand('\n');
+        if (!val) {
+          this.sendCommand('');
           return;
         }
-        if (!val) return;
         this.history.unshift(val);
         this.historyIdx = -1;
         this.el.commandInput.value = '';
@@ -766,7 +765,7 @@
         return;
       }
 
-      this.appendCommandEcho(cmd === '\n' ? '[Enter]' : cmd);
+      this.appendCommandEcho(cmd === '' ? '[Enter]' : cmd);
       this.lastOutputChunk = '';
       this.pendingCommand = cmd;
 

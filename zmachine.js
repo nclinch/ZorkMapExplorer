@@ -1136,7 +1136,7 @@
       if (!this.waitingFor) return null;
 
       if (this.waitingFor.kind === 'read_char') {
-        const ch = (line && line.length > 0) ? line.charCodeAt(0) : 13;
+        const ch = (line && line.length > 0 && line !== '\n' && line !== '\r') ? line.charCodeAt(0) : 13;
         const storeVar = this.waitingFor.storeVar;
         this.waitingFor = null;
         this.writeVar(storeVar, ch);
@@ -1611,6 +1611,7 @@
           break;
         case 22: { // read_char (v4+)
           this.flushOutput();
+          if (this.cb.onStatusUpdate) this.cb.onStatusUpdate(this.getLiveGameInfo());
           const storeVar = this.fetchByte();
           this.waitingFor = { kind: 'read_char', storeVar };
           break;
