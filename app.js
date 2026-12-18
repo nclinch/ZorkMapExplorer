@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  const APP_VERSION = 'v1.8';
+  const APP_VERSION = 'v1.9';
   const GITHUB_OWNER = 'nclinch';
   const GITHUB_REPO = 'ZorkMapExplorer';
   const GITHUB_REPO_URL = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}`;
@@ -951,6 +951,23 @@
         return;
       }
 
+      // Prune stale non-negated reported inventory items when story text confirms they are gone
+      if (this.reportedInventoryItems.length > 0 && text) {
+        this.reportedInventoryItems = this.reportedInventoryItems.filter((rep) => {
+          if (rep.isNegated) return true;
+          const noun = (rep.examCmd ? rep.examCmd.replace(/^examine\s+/i, '') : '') || '';
+          const cleanLabel = (rep.label || '').replace(/^(a|an|the)\s+/i, '').replace(/[.!,;:]+$/g, '').trim();
+          const key = (noun || cleanLabel).toLowerCase();
+          if (!key || key.length < 3 || commonWords.has(key)) return true;
+          const esc = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          const goneRe = new RegExp(
+            `\\b(?:${esc}\\s+(?:goes|is gone|disappears|vanishes|fades|wears off|leaves)|(?:can't|cannot)\\s+(?:see|feel|find)\\s+(?:any|a|the)\\s+${esc}\\b|(?:don't|do not|no longer)\\s+have\\s+(?:any|a|the)?\\s*${esc}\\b)`,
+            'i'
+          );
+          return !goneRe.test(text);
+        });
+      }
+
       const findMentionedObj = () => {
         const flat = [
           ...(info.roomObjects || []),
@@ -1205,12 +1222,28 @@
       return /^(darkness|pitch\s+black)$/i.test(locName.trim());
     }
 
+    /** Flatten revealed items inside open carried inventory containers */
+    getRevealedInventoryChildren() {
+      if (this.isCurrentRoomDark()) return [];
+      const out = [];
+      for (const item of (this.liveInfo && this.liveInfo.inventory) || []) {
+        if (!this.openedIds.has(item.id)) continue;
+        for (const child of item.children || []) {
+          if (this.revealedChildIds.has(child.id)) {
+            out.push({ obj: child, containerName: item.name });
+          }
+        }
+      }
+      return out;
+    }
+
     /** Flatten visible room objects + revealed items inside open containers (hidden when pitch black) */
     getVisibleRoomEntries() {
       if (this.isCurrentRoomDark()) return [];
       const out = [];
       for (const obj of (this.liveInfo && this.liveInfo.roomObjects) || []) {
         out.push({ obj, containerName: null });
+        if (!this.openedIds.has(obj.id)) continue;
         for (const child of obj.children || []) {
           if (this.revealedChildIds.has(child.id)) {
             out.push({ obj: child, containerName: obj.name });
@@ -1255,11 +1288,13 @@
         }
       }
 
-      // Prioritize revealed items inside containers (e.g. "take leaflet" right after "open mailbox"),
-      // then sort visible room entries so takeable items appear before doors and fixtures.
+      // Prioritize revealed items inside open inventory/room containers (e.g. "take analgesic" after "open gown",
+      // "take leaflet" after "open mailbox"), then sort visible room entries so takeable items appear before doors and fixtures.
+      const invRevealed = this.getRevealedInventoryChildren();
       const entries = this.getVisibleRoomEntries();
       const byOrder = (a, b) => this.classifyObject(a.obj).order - this.classifyObject(b.obj).order;
       const revealedFirst = [
+        ...invRevealed.sort(byOrder),
         ...entries.filter((e) => e.containerName !== null).sort(byOrder),
         ...entries.filter((e) => e.containerName === null).sort(byOrder)
       ];
@@ -1386,8 +1421,9 @@
 
     renderInventoryHud() {
       const inv = (this.liveInfo && this.liveInfo.inventory) || [];
+      const invRevealed = this.getRevealedInventoryChildren();
       const reported = this.reportedInventoryItems || [];
-      const total = inv.length + reported.length;
+      const total = inv.length + invRevealed.length + reported.length;
       this.el.invCount.textContent = String(total);
       this.el.inventoryList.innerHTML = '';
 
@@ -1416,6 +1452,31 @@
           btn.addEventListener('click', () => this.sendCommand(act.cmd));
         });
         this.el.inventoryList.appendChild(row);
+
+        // Show revealed items inside open carried containers (e.g. analgesic, fluff, thing inside your gown)
+        if (!this.isCurrentRoomDark() && this.openedIds.has(item.id)) {
+          for (const child of item.children || []) {
+            if (!this.revealedChildIds.has(child.id)) continue;
+            const cActions = this.getSmartActionsForObject(child, 'room').slice(0, 3);
+            const cRow = document.createElement('div');
+            cRow.className = 'obj-row';
+            const cBtnsHtml = cActions
+              .map(
+                (a, idx) =>
+                  `<button type="button" class="obj-action-btn ${a.primary ? 'primary-act' : ''}" data-idx="${idx}" title="${this.esc(a.cmd)}">${this.esc(a.label)}</button>`
+              )
+              .join('');
+            cRow.innerHTML = `
+              <span class="obj-name">${this.esc(child.name)} <span class="obj-subtag">in ${this.esc(item.name)}</span></span>
+              <div class="obj-actions">${cBtnsHtml}</div>
+            `;
+            cRow.querySelectorAll('.obj-action-btn').forEach((btn) => {
+              const act = cActions[Number(btn.dataset.idx)];
+              btn.addEventListener('click', () => this.sendCommand(act.cmd));
+            });
+            this.el.inventoryList.appendChild(cRow);
+          }
+        }
       }
 
       for (const rep of reported) {
@@ -2535,7 +2596,8 @@
       const lower = val.toLowerCase();
       const objNames = [
         ...(this.isCurrentRoomDark() ? [] : ((this.liveInfo && this.liveInfo.roomObjects) || []).map((o) => o.cmdName || o.name)),
-        ...((this.liveInfo && this.liveInfo.inventory) || []).map((o) => o.cmdName || o.name)
+        ...((this.liveInfo && this.liveInfo.inventory) || []).map((o) => o.cmdName || o.name),
+        ...this.getRevealedInventoryChildren().map((e) => e.obj.cmdName || e.obj.name)
       ];
       const base = [
         'north', 'south', 'east', 'west', 'northeast', 'northwest', 'southeast', 'southwest',
