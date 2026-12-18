@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  const APP_VERSION = 'v1.5';
+  const APP_VERSION = 'v1.6';
   const GITHUB_OWNER = 'nclinch';
   const GITHUB_REPO = 'ZorkMapExplorer';
   const GITHUB_REPO_URL = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}`;
@@ -258,6 +258,8 @@
       this.lastOutputChunk = '';
       this.pendingCommand = null;
       this.liveInfo = null;
+      this.reportedScoreOverride = null;
+      this.reportedScoreBase = null;
 
       this.history = [];
       this.historyIdx = -1;
@@ -658,6 +660,8 @@
       this.storyFileName = fileName;
       this.lastOutputChunk = '';
       this.pendingCommand = null;
+      this.reportedScoreOverride = null;
+      this.reportedScoreBase = null;
       this.openedIds.clear();
       this.immovableIds.clear();
       this.litIds.clear();
@@ -671,6 +675,8 @@
           onSave: (snap) => this.handleVmSave(snap),
           onRestore: () => this.handleVmRestore(),
           onRestart: () => {
+            this.reportedScoreOverride = null;
+            this.reportedScoreBase = null;
             this.openedIds.clear();
             this.immovableIds.clear();
             this.litIds.clear();
@@ -722,6 +728,9 @@
     restartCurrentStory() {
       if (!this.vm) return;
       this.cancelAutoWalk();
+      this.lastOutputChunk = '';
+      this.reportedScoreOverride = null;
+      this.reportedScoreBase = null;
       this.openedIds.clear();
       this.immovableIds.clear();
       this.litIds.clear();
@@ -810,8 +819,17 @@
         this.el.metricMovesLabel.textContent = 'OBJ';
         this.el.metricMoves.textContent = `#${info.locationId}`;
       } else {
+        let displayScore = info.score;
+        if (this.vm && this.vm.version >= 4 && this.reportedScoreOverride !== null) {
+          if (info.score !== this.reportedScoreBase) {
+            this.reportedScoreOverride = null;
+            this.reportedScoreBase = null;
+          } else {
+            displayScore = this.reportedScoreOverride;
+          }
+        }
         this.el.metricScoreLabel.textContent = 'SCORE';
-        this.el.metricScore.textContent = String(info.score);
+        this.el.metricScore.textContent = String(displayScore);
         this.el.metricMovesLabel.textContent = 'MOVES';
         this.el.metricMoves.textContent = String(info.moves);
       }
@@ -827,6 +845,19 @@
     observeAfterRun(cmd) {
       if (!this.vm || !this.mapper) return;
       const info = this.vm.getLiveGameInfo();
+      if (this.vm.version >= 4 && !info.isTimeGame && this.lastOutputChunk) {
+        const m = this.lastOutputChunk.match(/\byour score (?:is|would be)\s+(-?\d+)(?:\s+(?:of|out of|\()|[.,!]|$)/i);
+        if (m) {
+          const parsedScore = parseInt(m[1], 10);
+          if (!Number.isNaN(parsedScore) && parsedScore !== info.score) {
+            this.reportedScoreOverride = parsedScore;
+            this.reportedScoreBase = info.score;
+          } else {
+            this.reportedScoreOverride = null;
+            this.reportedScoreBase = null;
+          }
+        }
+      }
       this.learnFromTurn(cmd, this.lastOutputChunk, info);
       this.handleVmStatus(info);
 
@@ -1987,6 +2018,9 @@
       if (!this.vm) return;
       const snap = this.handleVmRestore();
       if (snap && this.vm.restoreSnapshot(snap)) {
+        this.lastOutputChunk = '';
+        this.reportedScoreOverride = null;
+        this.reportedScoreBase = null;
         this.observeAfterRun(null);
         this.recenterOnPlayer();
         this.appendSystemLog('⏮ Quick Save restored!', 'success');
@@ -2023,6 +2057,9 @@
           throw new Error('Save file does not match the currently loaded story.');
         }
         if (bundle.map && this.mapper) this.mapper.importJSON(bundle.map);
+        this.lastOutputChunk = '';
+        this.reportedScoreOverride = null;
+        this.reportedScoreBase = null;
         this.observeAfterRun(null);
         this.recenterOnPlayer();
         this.appendSystemLog(`Imported save file "${file.name}" successfully!`, 'success');
