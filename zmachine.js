@@ -521,27 +521,26 @@
         moves = this.readGlobal(2);
         isTimeGame = Boolean(this.mem[0x01] & 0x02);
       } else {
-        // In v4/v5/v8, check upper window line 0 or G00/player parent heuristic
-        const g0 = this.readGlobal(0);
-        const g0Name = g0 > 0 && g0 <= this.getMaxObjects() ? this.getObjectName(g0) : '';
-        if (g0Name) {
-          locationId = g0;
-          locationName = g0Name;
-        }
+        // In v4/v5/v8, parse upper window status line first and infer room/player objects via globals
+        let leftTitle = '';
         if (this.upperLines.length > 0 && this.upperLines[0].trim()) {
           const line0 = this.upperLines[0];
           const scoreMatch = line0.match(/Score:\s*(-?\d+)/i);
           const movesMatch = line0.match(/Moves:\s*(\d+)/i);
           if (scoreMatch) score = parseInt(scoreMatch[1], 10);
           if (movesMatch) moves = parseInt(movesMatch[1], 10);
-          const leftTitle = line0.split(/Score:|Time:/i)[0].trim();
-          if (leftTitle && (!locationName || leftTitle.length > 1)) {
-            locationName = leftTitle;
-          }
+          leftTitle = line0.split(/Score:|Time:/i)[0].trim();
         }
+        const detected = this._detectV4RoomAndPlayer(leftTitle);
+        locationId = detected.locationId;
+        if (detected.playerObj) {
+          this.detectedPlayerObj = detected.playerObj;
+        }
+        const locObjName = locationId > 0 ? this.getObjectName(locationId) : '';
+        locationName = leftTitle || locObjName || '';
       }
 
-      // Auto-detect player object (e.g. "cretin" in Zork I, "yourself", "adventurer", etc.)
+      // Auto-detect player object (e.g. "cretin" in Zork I, "yourself", "adventurer", or v4+ heuristic)
       const playerObj = this._detectPlayerObject(locationId);
       const rawInv = [];
       if (playerObj) {
@@ -556,7 +555,7 @@
         }
       }
 
-      // Direct objects in current room (excluding the player object)
+      // Direct objects in current room (excluding the player object, including when player is inside a vehicle/bed)
       const rawRoom = [];
       if (locationId > 0) {
         for (const cid of this.getChildren(locationId)) {
@@ -564,6 +563,7 @@
           const nm = this.getObjectName(cid);
           if (nm) {
             const sub = this.getChildren(cid)
+              .filter((sid) => sid !== playerObj)
               .map((sid) => ({ id: sid, name: this.getObjectName(sid) }))
               .filter((s) => s.name);
             rawRoom.push({ id: cid, name: nm, hasChildren: sub.length > 0, children: sub });
@@ -614,11 +614,181 @@
       };
     }
 
+    _getGlobalObjectRefs() {
+      const refs = new Map();
+      const maxObj = this.getMaxObjects();
+      if (maxObj <= 0) return refs;
+      for (let g = 0; g < 240; g++) {
+        const addr = this.globalsAddr + g * 2;
+        if (addr + 1 >= this.staticMem || addr + 1 >= this.mem.length) break;
+        const v = this.readU16(addr);
+        if (v > 0 && v <= maxObj) {
+          refs.set(v, (refs.get(v) || 0) + 1);
+        }
+      }
+      return refs;
+    }
+
+    _getRoomDescendants(rootId, maxDepth = 2) {
+      const out = [];
+      if (!rootId || rootId <= 0) return out;
+      const seen = new Set([rootId]);
+      const queue = [{ id: rootId, depth: 0 }];
+      while (queue.length > 0) {
+        const { id, depth } = queue.shift();
+        if (depth >= maxDepth) continue;
+        for (const cid of this.getChildren(id)) {
+          if (seen.has(cid)) continue;
+          seen.add(cid);
+          out.push({ id: cid, depth: depth + 1 });
+          queue.push({ id: cid, depth: depth + 1 });
+        }
+      }
+      return out;
+    }
+
+    _isDescendantOf(objId, ancestorId, maxDepth = 3) {
+      if (!objId || !ancestorId || objId <= 0 || ancestorId <= 0) return false;
+      let cur = this.getParent(objId);
+      for (let d = 0; d < maxDepth && cur > 0; d++) {
+        if (cur === ancestorId) return true;
+        cur = this.getParent(cur);
+      }
+      return false;
+    }
+
+    _detectV4RoomAndPlayer(leftTitle) {
+      const refs = this._getGlobalObjectRefs();
+      const titleLower = (leftTitle || '').trim().toLowerCase();
+      const prefixLower = titleLower.includes(',') ? titleLower.split(',')[0].trim() : '';
+      const isDarkTitle = titleLower === 'darkness' || titleLower === 'pitch black';
+      const playerNamedRe = /^(cretin|adventurer|yourself|self|player|you|me|protagonist)$/i;
+      const playerGenericRe = /^(cretin|adventurer|yourself|self|player|you|me|protagonist|it)$/i;
+
+      let locationId = 0;
+      let playerObj = this.detectedPlayerObj || null;
+
+      // 1. Classic G00 check (only accept if it matches upper-window title or there is no title)
+      const g0 = this.readGlobal(0);
+      const maxObj = this.getMaxObjects();
+      if (g0 > 0 && g0 <= maxObj) {
+        const g0Name = (this.getObjectName(g0) || '').trim().toLowerCase();
+        if (g0Name && (!titleLower || isDarkTitle || g0Name === titleLower || (prefixLower && g0Name === prefixLower))) {
+          locationId = g0;
+        }
+      }
+
+      // 2. Match upper-window status title against global-referenced objects
+      if (!locationId && titleLower && !isDarkTitle) {
+        const pickByTitle = (needle) => {
+          let bestId = 0;
+          let bestScore = -1;
+          for (const [id, cnt] of refs.entries()) {
+            const nm = (this.getObjectName(id) || '').trim().toLowerCase();
+            if (nm !== needle) continue;
+            const hasParent = this.getParent(id) > 0 ? 1 : 0;
+            const childCount = this.getChildren(id).length;
+            const score = cnt * 100 + hasParent * 25 + Math.min(childCount, 20);
+            if (score > bestScore) {
+              bestScore = score;
+              bestId = id;
+            }
+          }
+          return bestId;
+        };
+        locationId = pickByTitle(titleLower) || (prefixLower ? pickByTitle(prefixLower) : 0);
+      }
+
+      // 3. Walk parent chain of already-detected player object (handles "Darkness" or renamed rooms)
+      if (!locationId && playerObj) {
+        let cur = this.getParent(playerObj);
+        for (let d = 0; d < 3 && cur > 0; d++) {
+          if (refs.get(cur) >= 1 && this.getParent(cur) > 0) {
+            locationId = cur;
+            break;
+          }
+          cur = this.getParent(cur);
+        }
+      }
+
+      // 4. Cold-start structural heuristic: find (room, player) pair where both are multi-global objects
+      //    and player sits inside room (depth 1-2, e.g. standing or inside a bed/vehicle).
+      if (!locationId) {
+        let bestPairScore = -1;
+        for (const [candRoom, roomRefs] of refs.entries()) {
+          if (roomRefs < 2) continue;
+          if (this.getParent(candRoom) === 0) continue; // Skip top-level containers like GLOBAL-OBJECTS
+          const roomName = (this.getObjectName(candRoom) || '').trim();
+          if (!roomName) continue;
+          for (const { id: descId, depth } of this._getRoomDescendants(candRoom, 2)) {
+            const pRefs = refs.get(descId) || 0;
+            if (pRefs < 2) continue;
+            const pName = (this.getObjectName(descId) || '').trim();
+            if (!playerGenericRe.test(pName) && pName !== '') continue;
+            const namedBonus = playerNamedRe.test(pName) ? 50 : 0;
+            const score = (roomRefs + pRefs) * 10 + namedBonus + (depth === 1 ? 5 : 0);
+            if (score > bestPairScore) {
+              bestPairScore = score;
+              locationId = candRoom;
+              playerObj = descId;
+            }
+          }
+        }
+      }
+
+      // 5. Fallback to last known room if still unresolved
+      if (!locationId && this.lastKnownLocation > 0) {
+        locationId = this.lastKnownLocation;
+      }
+
+      // Resolve player object inside locationId (supports depth 2 for vehicles/beds)
+      if (locationId > 0) {
+        const keepCurrent =
+          playerObj &&
+          playerObj !== locationId &&
+          (this.getParent(playerObj) === locationId || this._isDescendantOf(playerObj, locationId, 2));
+
+        if (!keepCurrent) {
+          const descs = this._getRoomDescendants(locationId, 2);
+          let found = null;
+          // Prefer classic player names first
+          for (const { id } of descs) {
+            const nm = (this.getObjectName(id) || '').trim();
+            if (playerNamedRe.test(nm)) {
+              found = id;
+              break;
+            }
+          }
+          // Otherwise pick a multi-global generic/unnamed object (e.g. "it" PROTAGONIST in Hitchhiker's Guide)
+          if (!found) {
+            let bestScore = -1;
+            for (const { id, depth } of descs) {
+              const pRefs = refs.get(id) || 0;
+              if (pRefs < 2) continue;
+              const nm = (this.getObjectName(id) || '').trim();
+              if (!playerGenericRe.test(nm) && nm !== '') continue;
+              const score = pRefs * 10 + (nm.toLowerCase() === 'it' ? 15 : 0) + (depth === 1 ? 5 : 0);
+              if (score > bestScore) {
+                bestScore = score;
+                found = id;
+              }
+            }
+          }
+          playerObj = found;
+        }
+      }
+
+      return { locationId, playerObj };
+    }
+
     _detectPlayerObject(locationId) {
       if (!locationId || locationId <= 0) return this.detectedPlayerObj;
       const children = this.getChildren(locationId);
-      // If previously detected player object is still in the current room, keep it!
-      if (this.detectedPlayerObj && children.includes(this.detectedPlayerObj)) {
+      // If previously detected player object is still in the current room (or in a vehicle/bed inside it), keep it!
+      if (
+        this.detectedPlayerObj &&
+        (children.includes(this.detectedPlayerObj) || this._isDescendantOf(this.detectedPlayerObj, locationId, 2))
+      ) {
         return this.detectedPlayerObj;
       }
       // Look for classic Infocom / Inform player object names
@@ -632,7 +802,10 @@
       }
       // If we changed rooms and an object followed us from the old room, that's the player!
       if (this.lastKnownLocation && this.lastKnownLocation !== locationId && this.detectedPlayerObj) {
-        if (this.getParent(this.detectedPlayerObj) === locationId) {
+        if (
+          this.getParent(this.detectedPlayerObj) === locationId ||
+          this._isDescendantOf(this.detectedPlayerObj, locationId, 2)
+        ) {
           return this.detectedPlayerObj;
         }
       }

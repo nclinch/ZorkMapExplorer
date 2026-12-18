@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  const APP_VERSION = 'v1.6';
+  const APP_VERSION = 'v1.7';
   const GITHUB_OWNER = 'nclinch';
   const GITHUB_REPO = 'ZorkMapExplorer';
   const GITHUB_REPO_URL = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}`;
@@ -468,7 +468,7 @@
       this.el.btnQuickSave.addEventListener('click', () => this.quickSave());
       this.el.btnQuickRestore.addEventListener('click', () => this.quickRestore());
       this.el.btnCmdLook.addEventListener('click', () => this.sendCommand('look'));
-      this.el.btnCmdInv.addEventListener('click', () => this.sendCommand('inventory'));
+      this.el.btnCmdInv.addEventListener('click', () => this.sendCommand(this.resolveInventoryCommand()));
       this.el.btnAsciiMap.addEventListener('click', () => this.printAsciiMap());
       this.el.btnClearLog.addEventListener('click', () => this.clearLog());
       this.el.btnSound.addEventListener('click', () => {
@@ -761,11 +761,20 @@
       document.querySelectorAll('.c-btn').forEach((b) => (b.disabled = !enabled));
     }
 
+    resolveInventoryCommand() {
+      if (this.vm && typeof this.vm.lookupDictionary === 'function') {
+        if (this.vm.lookupDictionary('inventory') !== 0) return 'inventory';
+        if (this.vm.lookupDictionary('invent') !== 0) return 'invent';
+        if (this.vm.lookupDictionary('i') !== 0) return 'i';
+      }
+      return 'inventory';
+    }
+
     /* ---------- Command Execution & VM Callbacks ---------- */
     sendCommand(rawCmd) {
       if (!this.vm || this.vm.halted) return;
 
-      const cmd = rawCmd.trim();
+      let cmd = rawCmd.trim();
       const lower = cmd.toLowerCase();
 
       // Local convenience commands intercepted cleanly
@@ -774,7 +783,17 @@
         return;
       }
 
-      this.appendCommandEcho(cmd === '' ? '[Enter]' : cmd);
+      // Fall back to 'invent' / 'i' when a story file omits 'inventory' from its dictionary (e.g. hitchhik.z5 Rel 31)
+      let echoCmd = cmd === '' ? '[Enter]' : cmd;
+      if (lower === 'inventory' && typeof this.vm.lookupDictionary === 'function' && this.vm.lookupDictionary('inventory') === 0) {
+        const fallback = this.resolveInventoryCommand();
+        if (fallback !== 'inventory') {
+          echoCmd = `${cmd} (→ ${fallback})`;
+          cmd = fallback;
+        }
+      }
+
+      this.appendCommandEcho(echoCmd);
       this.lastOutputChunk = '';
       this.pendingCommand = cmd;
 
@@ -1191,7 +1210,8 @@
       }
 
       pushChip('look', '', 'look');
-      pushChip('inventory', '', 'inventory');
+      const invCmd = this.resolveInventoryCommand();
+      pushChip(invCmd, '', invCmd);
     }
 
     _addChip(cmd, cls, label) {
@@ -2355,7 +2375,7 @@
       ];
       const base = [
         'north', 'south', 'east', 'west', 'northeast', 'northwest', 'southeast', 'southwest',
-        'up', 'down', 'look', 'inventory', 'examine ', 'take ', 'drop ', 'open ', 'close ',
+        'up', 'down', 'look', this.resolveInventoryCommand(), 'examine ', 'take ', 'drop ', 'open ', 'close ',
         'read ', 'light ', 'turn on ', 'turn off ', 'score', 'save', 'restore', 'restart', 'verify', 'quit'
       ];
       const expanded = [
