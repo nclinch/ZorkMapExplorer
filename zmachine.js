@@ -127,6 +127,7 @@
       this.outputBuffer = '';
       this.undoStack = [];
       this._semanticAttrs = null;
+      this._localGlobalCfg = undefined;
     }
 
     configureHeader() {
@@ -558,19 +559,47 @@
 
       // Direct objects in current room (excluding the player object, pronoun/abstract pseudo-objects, and room self-references)
       const rawRoom = [];
-      const pseudoNameRe = /^(it|them|him|her|you|me|us|myself|yourself|himself|herself|themselves|ourselves|someone|somebody|something|nothing|everything|anything|name)$/i;
+      const seenRoomIds = new Set();
+      const seenRoomNames = new Set();
+      const pseudoNameRe = /^(it|them|him|her|you|me|us|myself|yourself|himself|herself|themselves|ourselves|someone|somebody|something|nothing|everything|anything|name|pseudo)$/i;
+      const genericWallRe = /^(?:north|south|east|west|northeast|northwest|southeast|southwest)\s+wall$/i;
       if (locationId > 0) {
         const locObjNameLower = (this.getObjectName(locationId) || '').trim().toLowerCase();
         for (const cid of this.getChildren(locationId)) {
           if (cid === playerObj) continue;
+          seenRoomIds.add(cid);
           const nm = this.getObjectName(cid);
           const nmLower = nm.trim().toLowerCase();
           if (!nmLower || pseudoNameRe.test(nmLower) || (locObjNameLower && nmLower === locObjNameLower)) continue;
+          seenRoomNames.add(nmLower);
           const sub = this.getChildren(cid)
             .filter((sid) => sid !== playerObj)
             .map((sid) => ({ id: sid, name: this.getObjectName(sid) }))
             .filter((s) => s.name && !pseudoNameRe.test(s.name.trim().toLowerCase()));
-          rawRoom.push({ id: cid, name: nm, hasChildren: sub.length > 0, children: sub });
+          rawRoom.push({ id: cid, name: nm, hasChildren: sub.length > 0, children: sub, isLocalGlobal: false });
+        }
+
+        // Also include shared Infocom LOCAL-GLOBALS linked via the room's P?GLOBAL property
+        // (e.g. Zork II's "diamond shaped window", Zork I's "kitchen window", doors, stairs, wells, etc.)
+        const lgCfg = this._getLocalGlobalConfig();
+        if (lgCfg) {
+          const pa = this.getPropAddr(locationId, lgCfg.propNum);
+          if (pa) {
+            const len = this.getPropLen(pa);
+            const entrySize = this.version <= 3 ? 1 : 2;
+            for (let i = 0; i + entrySize <= len; i += entrySize) {
+              const gid = entrySize === 1 ? this.readU8(pa + i) : this.readU16(pa + i);
+              if (gid <= 0 || gid === playerObj || seenRoomIds.has(gid)) continue;
+              if (this.getParent(gid) !== lgCfg.containerId) continue;
+              const nm = this.getObjectName(gid);
+              const nmLower = nm.trim().toLowerCase();
+              if (!nmLower || pseudoNameRe.test(nmLower) || genericWallRe.test(nmLower)) continue;
+              if (seenRoomNames.has(nmLower) || (locObjNameLower && nmLower === locObjNameLower)) continue;
+              seenRoomIds.add(gid);
+              seenRoomNames.add(nmLower);
+              rawRoom.push({ id: gid, name: nm, hasChildren: false, children: [], isLocalGlobal: true });
+            }
+          }
         }
       }
 
@@ -598,6 +627,7 @@
         name: o.name,
         cmdName: nounCounts[o._shortNoun] > 1 ? this.getParsableName(o.name, true) : o._shortNoun,
         ...enrichFlags(o.id),
+        isLocalGlobal: Boolean(o.isLocalGlobal),
         hasChildren: o.hasChildren,
         children: o.children.map((c) => ({
           id: c.id,
@@ -679,6 +709,65 @@
 
       this._semanticAttrs = { takeAttr, actorAttr };
       return this._semanticAttrs;
+    }
+
+    /**
+     * Auto-detect Infocom's LOCAL-GLOBALS container and room P?GLOBAL property
+     * (unnamed container nested inside GLOBAL-OBJECTS whose children are listed in
+     * a single property across many rooms) without hardcoding game-specific IDs.
+     */
+    _getLocalGlobalConfig() {
+      if (this._localGlobalCfg !== undefined) return this._localGlobalCfg;
+      const maxObj = this.getMaxObjects();
+      if (maxObj <= 0) {
+        this._localGlobalCfg = null;
+        return null;
+      }
+      const entrySize = this.version <= 3 ? 1 : 2;
+      const hits = new Map(); // "propNum:parentId" -> count of rooms
+
+      for (let r = 1; r <= maxObj; r++) {
+        if (this.getParent(r) === 0) continue;
+        let addr = this.getFirstPropAddr(r);
+        let guard = 0;
+        while (guard++ < 64) {
+          const h = this.readPropHeader(addr);
+          if (h.propNum === 0) break;
+          if (h.propLen >= entrySize && h.propLen % entrySize === 0 && h.propLen <= entrySize * 20) {
+            let commonParent = -1;
+            let ok = true;
+            for (let i = 0; i < h.propLen; i += entrySize) {
+              const oid = entrySize === 1 ? this.readU8(h.dataAddr + i) : this.readU16(h.dataAddr + i);
+              if (oid <= 0 || oid > maxObj) { ok = false; break; }
+              const p = this.getParent(oid);
+              if (p <= 0) { ok = false; break; }
+              if (commonParent === -1) commonParent = p;
+              else if (commonParent !== p) { ok = false; break; }
+            }
+            if (ok && commonParent > 0 && this.getParent(commonParent) > 0 && !this.getObjectName(commonParent)) {
+              const key = `${h.propNum}:${commonParent}`;
+              hits.set(key, (hits.get(key) || 0) + 1);
+            }
+          }
+          addr = h.nextAddr;
+        }
+      }
+
+      let bestKey = null;
+      let bestCount = 0;
+      for (const [k, cnt] of hits.entries()) {
+        if (cnt > bestCount) {
+          bestCount = cnt;
+          bestKey = k;
+        }
+      }
+      if (bestKey && bestCount >= 5) {
+        const [propNum, containerId] = bestKey.split(':').map(Number);
+        this._localGlobalCfg = { propNum, containerId };
+      } else {
+        this._localGlobalCfg = null;
+      }
+      return this._localGlobalCfg;
     }
 
     _getGlobalObjectRefs() {

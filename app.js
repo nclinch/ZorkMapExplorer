@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  const APP_VERSION = 'v1.11';
+  const APP_VERSION = 'v1.12';
   const GITHUB_OWNER = 'nclinch';
   const GITHUB_REPO = 'ZorkMapExplorer';
   const GITHUB_REPO_URL = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}`;
@@ -1005,7 +1005,7 @@
         } else if (/\b(?:impossible|not openable|can't be opened|cannot be opened|doesn't open|don't know how to open|nothing to open)\b/.test(text)) {
           this.openedIds.delete(matched.id);
           this.unopenableIds.add(matched.id);
-        } else if (!/locked|boarded|won't|can't|cannot|couldn't|unable|hard to|unless you|not wearing|aren't wearing|need to|must be|have to|difficult|impossible|doesn't|don't|too dark|nothing/.test(text)) {
+        } else if (!/locked|boarded|won't|can't|cannot|couldn't|unable|hard to|unless you|not wearing|aren't wearing|need to|must be|have to|must tell me how|difficult|impossible|doesn't|don't|too dark|nothing/.test(text)) {
           this.openedIds.add(matched.id);
         }
       } else if (/^close\b/.test(lowerCmd)) {
@@ -1048,9 +1048,10 @@
       if (/\b(door|window|gate|grate|grating|hatch|trap\s*door)\b/.test(n)) {
         return { kind: 'door', badge: 'Door', icon: '🚪', order: 3 };
       }
+      const nNoPoss = n.replace(/\b[a-z]+'s\b/g, '').trim();
       if (
         obj.isActor ||
-        /\b(troll|thief|cyclops|guard|bat|ghost|spirits|gnome|wizard|dragon|monster|man|woman|robot|sailor|skeleton|mr|mrs|ms|dr|prof|capt|captain|sir|lady|lord|king|queen|president|driver|officer|policeman|bartender|waiter|clerk|pilot)\b/.test(n)
+        /\b(troll|thief|cyclops|guard|bat|ghost|spirits|gnome|wizard|dragon|monster|man|woman|robot|sailor|skeleton|mr|mrs|ms|dr|prof|capt|captain|sir|lady|lord|king|queen|president|driver|officer|policeman|bartender|waiter|clerk|pilot)\b/.test(nNoPoss)
       ) {
         return { kind: 'npc', badge: 'Character', icon: '👤', order: 2 };
       }
@@ -1064,6 +1065,7 @@
       if (
         isImmovable ||
         obj.isTakeable === false ||
+        (obj.isLocalGlobal && obj.isTakeable !== true) ||
         /\b(rug|carpet|mat|doormat|leaves|curtain|curtains|drapes|blinds|shade|shades|lid|sign|plaque|engraving|inscription|graffiti|notice|label|prayer|poster|button|switch|knob|lever|handle|bolt|valve|wheel|dial|tree|oak|pine|house|forest|river|dam|chimney|fireplace|stair|stairs|staircase|ladder|table|altar|pedestal|machine|panel|wall|chasm|bridge|statue|mirror|pool|well|slide|railing|tracks|fountain|ground|floor|sky|ceiling|boards|boarded|bodies|rubble|debris|stream|lake|reservoir|rainbow|cliff|ledge|canyon|bed|chair|sofa|couch|bench|stool|counter|shelf|bookcase|closet|wardrobe|washbasin|basin|sink|bathtub|shower|toilet|telephone|phone|wallpaper|name)\b/.test(n)
       ) {
         return { kind: 'fixture', badge: 'Fixture', icon: '🔹', order: 4 };
@@ -1094,7 +1096,8 @@
       const isLever = /\b(lever|handle|cord|rope\s*pull|chain)\b/.test(n);
       const isBolt = /\b(bolt|valve|wheel|dial)\b/.test(n);
       const isTree = /\b(tree|oak|pine|branch)\b/.test(n);
-      const isNpc = Boolean(obj.isActor) || /\b(troll|thief|cyclops|guard|bat|ghost|spirits|gnome|wizard|dragon|monster|man|woman|robot|sailor|skeleton|mr|mrs|ms|dr|prof|capt|captain|sir|lady|lord|king|queen|president|driver|officer|policeman|bartender|waiter|clerk|pilot)\b/.test(n);
+      const nNoPoss = n.replace(/\b[a-z]+'s\b/g, '').trim();
+      const isNpc = Boolean(obj.isActor) || /\b(troll|thief|cyclops|guard|bat|ghost|spirits|gnome|wizard|dragon|monster|man|woman|robot|sailor|skeleton|mr|mrs|ms|dr|prof|capt|captain|sir|lady|lord|king|queen|president|driver|officer|policeman|bartender|waiter|clerk|pilot)\b/.test(nNoPoss);
       const isEdible = /\b(lunch|garlic|food|sandwich|bread|apple|cake|clove)\b/.test(n);
       const isDrinkable = /\b(water|potion|wine|ale|elixir)\b/.test(n);
       const hasWearVerb = this.vm && this.vm.lookupDictionary('wear') !== 0;
@@ -1241,8 +1244,8 @@
         return actions;
       }
 
-      // If the story's own TAKEBIT says this object isn't portable, default to Exam instead of Take
-      if (obj.isTakeable === false && !isPortableContainer) {
+      // If the story's own TAKEBIT says this object isn't portable (or it's a shared LOCAL-GLOBAL), default to Exam instead of Take
+      if ((obj.isTakeable === false || (obj.isLocalGlobal && obj.isTakeable !== true)) && !isPortableContainer) {
         if (isReadable) actions.push({ label: 'Read', cmd: `read ${target}`, icon: '📖', primary: true });
         actions.push({ label: 'Exam', cmd: `examine ${target}`, icon: '👁', primary: !isReadable });
         return actions;

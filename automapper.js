@@ -200,7 +200,7 @@
       const dir = parseCommandDirection(lastCommand);
       const isDarkTitle = /^(darkness|pitch\s+black)$/i.test((info.locationName || '').trim());
       const looksDark = isDarkTitle || /pitch\s+black|too\s+dark|eaten\s+by\s+a\s+grue/i.test(outputText || '');
-      const itemNames = looksDark ? [] : (info.roomObjects || []).map((o) => o.name);
+      const itemNames = looksDark ? [] : (info.roomObjects || []).filter((o) => !o.isLocalGlobal).map((o) => o.name);
 
       // First room ever observed
       if (!prevKey) {

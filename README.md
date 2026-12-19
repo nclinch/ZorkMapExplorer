@@ -13,7 +13,7 @@ No build step, no backend, and zero external dependencies — just open `index.h
 
 ## Getting Started
 
-1. Download **`ZorkMapExplorer-v1.11.zip`** from the [Releases](https://github.com/nclinch/ZorkMapExplorer/releases) page (or clone this repository).
+1. Download **`ZorkMapExplorer-v1.12.zip`** from the [Releases](https://github.com/nclinch/ZorkMapExplorer/releases) page (or clone this repository).
 2. Extract the archive and open **`index.html`** in your browser.
 3. Click **Demo** to explore the built-in Z-Machine v3 story, or drag & drop your own Infocom / Z-Machine story file (`ZORK1.DAT`, `.z3`, `.z4`, `.z5`, `.z8`, `.zblorb`).
 
