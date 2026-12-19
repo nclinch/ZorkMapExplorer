@@ -126,6 +126,7 @@
       this.textStyle = 0;
       this.outputBuffer = '';
       this.undoStack = [];
+      this._semanticAttrs = null;
     }
 
     configureHeader() {
@@ -586,15 +587,23 @@
         o._shortNoun = shortNoun;
         nounCounts[shortNoun] = (nounCounts[shortNoun] || 0) + 1;
       }
+      const semantic = this._getSemanticAttrs();
+      const enrichFlags = (id) => ({
+        isTakeable: semantic.takeAttr !== null ? this.testAttr(id, semantic.takeAttr) : null,
+        isActor: semantic.actorAttr !== null ? this.testAttr(id, semantic.actorAttr) : false
+      });
+
       const finalizeObj = (o) => ({
         id: o.id,
         name: o.name,
         cmdName: nounCounts[o._shortNoun] > 1 ? this.getParsableName(o.name, true) : o._shortNoun,
+        ...enrichFlags(o.id),
         hasChildren: o.hasChildren,
         children: o.children.map((c) => ({
           id: c.id,
           name: c.name,
-          cmdName: nounCounts[c._shortNoun] > 1 ? this.getParsableName(c.name, true) : c._shortNoun
+          cmdName: nounCounts[c._shortNoun] > 1 ? this.getParsableName(c.name, true) : c._shortNoun,
+          ...enrichFlags(c.id)
         }))
       });
 
@@ -614,6 +623,62 @@
         roomObjects,
         upperLines: this.upperLines.slice()
       };
+    }
+
+    /**
+     * Auto-detect story-specific TAKEBIT and ACTORBIT attribute numbers from object table
+     * statistics so classification works accurately across Infocom v3/v4/v5/v8 and Inform stories
+     * without hardcoding game-specific bit indices.
+     */
+    _getSemanticAttrs() {
+      if (this._semanticAttrs) return this._semanticAttrs;
+      const maxObj = this.getMaxObjects();
+      const maxAttr = this.version <= 3 ? 32 : 48;
+      if (maxObj <= 0) {
+        this._semanticAttrs = { takeAttr: null, actorAttr: null };
+        return this._semanticAttrs;
+      }
+
+      const takePosRe = /\b(key|lamp|lantern|sword|leaflet|towel|screwdriver|toothbrush|coin|coins|book|bottle|rope|knife|letter|note|paper|bag|sack|box|ring|wand|gem|jewel|chalice|map|torch|scroll|guide|mail|wrench|pliers|glass|tool|gun|blaster|brochure|fluff|analgesic|device|watch)\b/i;
+      const takeNegRe = /\b(door|window|wall|floor|ground|ceiling|sky|tree|house|river|lake|ocean|stairs|staircase|bed|chair|table|sign|plaque|ships|curtain|curtains|doormat|carpet|wallpaper|driver|guard|captain|barman|hostess|robot|troll|thief|cyclops|mr|mrs|ms|dr|yourself|self)\b/i;
+      const actorPosRe = /\b(driver|guard|guards|captain|barman|bartender|hostess|robot|troll|thief|cyclops|wizard|gnome|sailor|soldier|waiter|clerk|pilot|police|policeman|officer|leader|mr|mrs|ms|dr|prof|president|king|queen|yourself|self|adventurer|cretin)\b/i;
+      const actorNegRe = /\b(key|lamp|lantern|sword|leaflet|towel|screwdriver|toothbrush|coin|book|bottle|rope|knife|letter|note|bag|sack|box|ring|chalice|map|torch|scroll|guide|mail|wrench|pliers|wall|floor|ground|sky|tree|house|river|stairs|bed|chair|table|sign|plaque|curtains|doormat|door|window|room|hall|corridor|porch|kitchen|bedroom|cellar|attic|pub|lane)\b/i;
+
+      const names = [];
+      for (let id = 1; id <= maxObj; id++) {
+        names[id] = this.getObjectName(id) || '';
+      }
+
+      const takeScores = [];
+      const actorScores = [];
+      for (let a = 0; a < maxAttr; a++) {
+        let tp = 0, tn = 0, ap = 0, an = 0;
+        for (let id = 1; id <= maxObj; id++) {
+          if (!this.testAttr(id, a)) continue;
+          const nm = names[id];
+          if (!nm) continue;
+          if (takePosRe.test(nm)) tp++;
+          if (takeNegRe.test(nm)) tn++;
+          if (actorPosRe.test(nm)) ap++;
+          if (actorNegRe.test(nm)) an++;
+        }
+        takeScores.push({ a, tp, score: tp * 3 - tn * 5 });
+        actorScores.push({ a, ap, score: ap * 4 - an * 5 });
+      }
+
+      takeScores.sort((x, y) => y.score - x.score);
+      actorScores.sort((x, y) => y.score - x.score);
+
+      const t0 = takeScores[0];
+      const t1 = takeScores[1] || { score: -Infinity };
+      const a0 = actorScores[0];
+      const a1 = actorScores[1] || { score: -Infinity };
+
+      const takeAttr = t0 && t0.tp >= 3 && t0.score >= 9 && t0.score > t1.score * 1.25 ? t0.a : null;
+      const actorAttr = a0 && a0.ap >= 3 && a0.score >= 10 && a0.score > a1.score * 1.5 && a0.a !== takeAttr ? a0.a : null;
+
+      this._semanticAttrs = { takeAttr, actorAttr };
+      return this._semanticAttrs;
     }
 
     _getGlobalObjectRefs() {

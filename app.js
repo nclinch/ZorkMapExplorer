@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  const APP_VERSION = 'v1.10';
+  const APP_VERSION = 'v1.11';
   const GITHUB_OWNER = 'nclinch';
   const GITHUB_REPO = 'ZorkMapExplorer';
   const GITHUB_REPO_URL = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}`;
@@ -922,7 +922,7 @@
       const deviceRe = /\b(device|gadget|plotter|drive|circuit|board|computer|radio|scanner|sensor|meter|detector|beacon|transmitter|receiver|console|gun|rifle|blaster|engine|motor|generator|telephone|phone|watch|clock|camera|tool|wrench|screwdriver|pincer|awl|pliers|rasp|chipper)\b/i;
       if (!isDarkTitle && !isDarkText && text) {
         for (const parent of allContainers) {
-          const isPartParent = deviceRe.test(parent.name || '') || this.unopenableIds.has(parent.id);
+          const isPartParent = parent.isActor || deviceRe.test(parent.name || '') || this.unopenableIds.has(parent.id);
           for (const child of parent.children || []) {
             const fullName = (child.name || '').trim().toLowerCase();
             const cmdName = (child.cmdName || '').trim().toLowerCase();
@@ -994,7 +994,7 @@
       if (!matched) return;
 
       if (/^(take|get)\b/.test(lowerCmd)) {
-        if (/anchored|fixed in place|too heavy|hardly portable|can't take|cannot take|can't move|wouldn't|not portable|silly|not bloody likely|what a concept|can't be serious|you are in it|you're in it|absurd|ridiculous|impossible/.test(text)) {
+        if (/anchored|fixed in place|too heavy|hardly portable|can't take|cannot take|can't move|wouldn't|not portable|silly|not bloody likely|what a concept|can't be serious|you are in it|you're in it|absurd|ridiculous|impossible|not important|leave it alone/.test(text)) {
           this.immovableIds.add(matched.id);
         }
       } else if (/^open\b/.test(lowerCmd)) {
@@ -1045,10 +1045,13 @@
       const isImmovable = this.immovableIds.has(obj.id);
       const isUnopenable = this.unopenableIds.has(obj.id);
       const isDevice = /\b(device|gadget|plotter|drive|circuit|board|computer|radio|scanner|sensor|meter|detector|beacon|transmitter|receiver|console|gun|rifle|blaster|engine|motor|generator|telephone|phone|watch|clock|camera|tool|wrench|screwdriver|pincer|awl|pliers|rasp|chipper)\b/.test(n);
-      if (/\b(door|window|gate|grate|grating|hatch|trap\s*door|lid|curtain|curtains|drapes|blinds|shade|shades)\b/.test(n)) {
+      if (/\b(door|window|gate|grate|grating|hatch|trap\s*door)\b/.test(n)) {
         return { kind: 'door', badge: 'Door', icon: '🚪', order: 3 };
       }
-      if (/\b(troll|thief|cyclops|guard|bat|ghost|spirits|gnome|wizard|dragon|monster|man|woman|robot|sailor|skeleton|mr|mrs|ms|dr|prof|capt|captain|sir|lady|lord|king|queen|president|driver|officer|policeman|bartender|waiter|clerk|pilot)\b/.test(n)) {
+      if (
+        obj.isActor ||
+        /\b(troll|thief|cyclops|guard|bat|ghost|spirits|gnome|wizard|dragon|monster|man|woman|robot|sailor|skeleton|mr|mrs|ms|dr|prof|capt|captain|sir|lady|lord|king|queen|president|driver|officer|policeman|bartender|waiter|clerk|pilot)\b/.test(n)
+      ) {
         return { kind: 'npc', badge: 'Character', icon: '👤', order: 2 };
       }
       if (
@@ -1060,7 +1063,8 @@
       }
       if (
         isImmovable ||
-        /\b(rug|carpet|mat|leaves|sign|plaque|engraving|inscription|graffiti|notice|label|prayer|poster|button|switch|knob|lever|handle|bolt|valve|wheel|dial|tree|oak|pine|house|forest|river|dam|chimney|fireplace|stair|stairs|staircase|ladder|table|altar|pedestal|machine|panel|wall|chasm|bridge|statue|mirror|pool|well|slide|railing|tracks|fountain|ground|floor|sky|ceiling|boards|boarded|bodies|pile|heap|stream|lake|reservoir|rainbow|cliff|ledge|canyon|bed|chair|sofa|couch|bench|stool|counter|shelf|bookcase|closet|wardrobe|washbasin|basin|sink|bathtub|shower|toilet|telephone|phone|wallpaper|name)\b/.test(n)
+        obj.isTakeable === false ||
+        /\b(rug|carpet|mat|doormat|leaves|curtain|curtains|drapes|blinds|shade|shades|lid|sign|plaque|engraving|inscription|graffiti|notice|label|prayer|poster|button|switch|knob|lever|handle|bolt|valve|wheel|dial|tree|oak|pine|house|forest|river|dam|chimney|fireplace|stair|stairs|staircase|ladder|table|altar|pedestal|machine|panel|wall|chasm|bridge|statue|mirror|pool|well|slide|railing|tracks|fountain|ground|floor|sky|ceiling|boards|boarded|bodies|rubble|debris|stream|lake|reservoir|rainbow|cliff|ledge|canyon|bed|chair|sofa|couch|bench|stool|counter|shelf|bookcase|closet|wardrobe|washbasin|basin|sink|bathtub|shower|toilet|telephone|phone|wallpaper|name)\b/.test(n)
       ) {
         return { kind: 'fixture', badge: 'Fixture', icon: '🔹', order: 4 };
       }
@@ -1078,25 +1082,26 @@
       const hasTurnOn = this.vm && this.vm.lookupDictionary('turn') !== 0 && this.vm.lookupDictionary('on') !== 0;
 
       const isDevice = /\b(device|gadget|plotter|drive|circuit|board|computer|radio|scanner|sensor|meter|detector|beacon|transmitter|receiver|console|gun|rifle|blaster|engine|motor|generator|telephone|phone|watch|clock|camera|tool|wrench|screwdriver|pincer|awl|pliers|rasp|chipper)\b/.test(n);
-      const isDoor = /\b(door|window|gate|grate|grating|hatch|trap\s*door|lid|curtain|curtains|drapes|blinds|shade|shades)\b/.test(n);
-      const isMoveableCover = /\b(rug|carpet|mat|leaves)\b/.test(n);
+      const isDoor = /\b(door|window|gate|grate|grating|hatch|trap\s*door)\b/.test(n);
+      const isOpenableFixture = /\b(curtain|curtains|drapes|blinds|shade|shades|lid)\b/.test(n);
+      const isMoveableCover = /\b(rug|carpet|mat|doormat|leaves)\b/.test(n);
       const isFixedContainer = /\b(mailbox|trophy\s*case|case|cabinet|drawer|safe|desk|altar|pedestal|coffin|basket|machine|panel|control|fridge|refrigerator|locker)\b/.test(n);
       const isPortableContainer = /\b(sack|bag|bottle|box|chest|egg|buoy|trunk|pouch|jar|crate|urn|gown|robe|satchel|backpack|handbag|purse|wallet)\b/.test(n);
       const isFixedReadable = /\b(sign|plaque|engraving|inscription|graffiti|notice|label|prayer|poster)\b/.test(n);
-      const isReadable = /\b(leaflet|book|guide|manual|note|letter|paper|scroll|newspaper|map|matchbook|pamphlet|diary|journal|booklet|tube)\b/.test(n);
+      const isReadable = /\b(leaflet|book|guide|manual|note|letter|mail|paper|scroll|newspaper|map|matchbook|pamphlet|diary|journal|booklet|tube)\b/.test(n);
       const isLight = /\b(lantern|lamp|torch|candle|candles|flashlight|matches|matchbook)\b/.test(n);
       const isButton = /\b(button|switch|keycap|knob)\b/.test(n);
       const isLever = /\b(lever|handle|cord|rope\s*pull|chain)\b/.test(n);
       const isBolt = /\b(bolt|valve|wheel|dial)\b/.test(n);
       const isTree = /\b(tree|oak|pine|branch)\b/.test(n);
-      const isNpc = /\b(troll|thief|cyclops|guard|bat|ghost|spirits|gnome|wizard|dragon|monster|man|woman|robot|sailor|skeleton|mr|mrs|ms|dr|prof|capt|captain|sir|lady|lord|king|queen|president|driver|officer|policeman|bartender|waiter|clerk|pilot)\b/.test(n);
+      const isNpc = Boolean(obj.isActor) || /\b(troll|thief|cyclops|guard|bat|ghost|spirits|gnome|wizard|dragon|monster|man|woman|robot|sailor|skeleton|mr|mrs|ms|dr|prof|capt|captain|sir|lady|lord|king|queen|president|driver|officer|policeman|bartender|waiter|clerk|pilot)\b/.test(n);
       const isEdible = /\b(lunch|garlic|food|sandwich|bread|apple|cake|clove)\b/.test(n);
       const isDrinkable = /\b(water|potion|wine|ale|elixir)\b/.test(n);
       const hasWearVerb = this.vm && this.vm.lookupDictionary('wear') !== 0;
       const hasRemoveVerb = this.vm && this.vm.lookupDictionary('remove') !== 0;
       const isWearable = hasWearVerb && /\b(gown|robe|coat|jacket|shirt|pants|trousers|cloak|cape|hat|helmet|boots|shoes|gloves|ring|scarf|suit|armor|armour|tunic|dress|vest|apron|belt|glasses|goggles|mask|watch|necklace|amulet)\b/.test(n);
       const isWorn = this.wornIds.has(obj.id);
-      const isFixedScenery = /\b(house|forest|river|dam|chimney|fireplace|stair|stairs|staircase|ladder|table|wall|chasm|bridge|statue|mirror|pool|well|slide|railing|tracks|fountain|ground|floor|sky|ceiling|boards|boarded|skeleton|bodies|pile|heap|river|stream|lake|reservoir|rainbow|cliff|ledge|canyon|bed|chair|sofa|couch|bench|stool|counter|shelf|bookcase|closet|wardrobe|washbasin|basin|sink|bathtub|shower|toilet|telephone|phone|wallpaper|name)\b/.test(n);
+      const isFixedScenery = /\b(house|forest|river|dam|chimney|fireplace|stair|stairs|staircase|ladder|table|wall|chasm|bridge|statue|mirror|pool|well|slide|railing|tracks|fountain|ground|floor|sky|ceiling|boards|boarded|skeleton|bodies|rubble|debris|river|stream|lake|reservoir|rainbow|cliff|ledge|canyon|bed|chair|sofa|couch|bench|stool|counter|shelf|bookcase|closet|wardrobe|washbasin|basin|sink|bathtub|shower|toilet|telephone|phone|wallpaper|name)\b/.test(n);
 
       const actions = [];
 
@@ -1150,6 +1155,17 @@
           actions.push({ label: 'Open', cmd: `open ${target}`, icon: '🚪', primary: true });
         }
         actions.push({ label: 'Exam', cmd: `examine ${target}`, icon: '👁' });
+        return actions;
+      }
+
+      if (isOpenableFixture) {
+        if (isOpened) {
+          actions.push({ label: 'Close', cmd: `close ${target}`, icon: '🪟' });
+          actions.push({ label: 'Exam', cmd: `examine ${target}`, icon: '👁', primary: true });
+        } else {
+          actions.push({ label: 'Open', cmd: `open ${target}`, icon: '🪟', primary: true });
+          actions.push({ label: 'Exam', cmd: `examine ${target}`, icon: '👁' });
+        }
         return actions;
       }
 
@@ -1222,6 +1238,13 @@
       if (obj.hasChildren && !isDevice && !isUnopenable && !isPortableContainer && !isOpened) {
         actions.push({ label: 'Open', cmd: `open ${target}`, icon: '📦', primary: true });
         actions.push({ label: 'Exam', cmd: `examine ${target}`, icon: '👁' });
+        return actions;
+      }
+
+      // If the story's own TAKEBIT says this object isn't portable, default to Exam instead of Take
+      if (obj.isTakeable === false && !isPortableContainer) {
+        if (isReadable) actions.push({ label: 'Read', cmd: `read ${target}`, icon: '📖', primary: true });
+        actions.push({ label: 'Exam', cmd: `examine ${target}`, icon: '👁', primary: !isReadable });
         return actions;
       }
 
