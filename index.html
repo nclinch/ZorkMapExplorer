@@ -68,7 +68,7 @@
         <div class="brand-title">
           <span class="prompt-chevron">&gt;_</span>
           <span class="title-text">Zork Map Explorer</span>
-          <button type="button" class="version-pill" id="appVersionBadge" title="Current release version — click for About &amp; Updates">v1.12</button>
+          <button type="button" class="version-pill" id="appVersionBadge" title="Current release version — click for About &amp; Updates">v1.13</button>
           <span class="badge-tag" id="storyVersionBadge">Z-MACHINE</span>
         </div>
       </div>
@@ -100,10 +100,10 @@
         <button class="icon-btn" id="btnLoadDemo" title="Play built-in Z-Machine v3 demo">
           <svg class="brass-lantern-icon sm" aria-hidden="true"><use href="#icon-brass-lantern"></use></svg><span class="btn-label">Demo</span>
         </button>
-        <button class="icon-btn" id="btnQuickSave" title="Quick Save state to browser" disabled>
+        <button class="icon-btn" id="btnQuickSave" title="Save game (runs in-game save)" disabled>
           <span>💾</span><span class="btn-label">Save</span>
         </button>
-        <button class="icon-btn" id="btnQuickRestore" title="Quick Restore saved state" disabled>
+        <button class="icon-btn" id="btnQuickRestore" title="Load saved game (runs in-game restore)" disabled>
           <span>⏮</span><span class="btn-label">Load</span>
         </button>
         <button class="icon-btn" id="btnSound" title="Toggle sound effects" aria-pressed="true">
@@ -338,8 +338,8 @@
           <!-- Saves & Map Export/Reset Tools -->
           <div class="hud-body" id="tab-saves">
             <div class="tools-grid">
-              <button class="tool-btn" id="btnToolSave">💾 Quick Save (Browser)</button>
-              <button class="tool-btn" id="btnToolRestore">⏮ Quick Restore</button>
+              <button class="tool-btn" id="btnToolSave">💾 Save Game (In-Game)</button>
+              <button class="tool-btn" id="btnToolRestore">⏮ Load Game (In-Game)</button>
               <button class="tool-btn" id="btnExportSave">⬇ Export .zsave File</button>
               <button class="tool-btn" id="btnImportSave">⬆ Import .zsave File</button>
               <button class="tool-btn" id="btnExportSvg">🖼️ Export Map SVG</button>
@@ -383,7 +383,7 @@
       <div class="about-version-grid">
         <div class="about-stat">
           <span class="about-stat-lbl">INSTALLED RELEASE</span>
-          <span class="about-stat-val" id="aboutCurrentVersion">v1.12</span>
+          <span class="about-stat-val" id="aboutCurrentVersion">v1.13</span>
         </div>
         <div class="about-stat">
           <span class="about-stat-lbl">LATEST ON GITHUB</span>

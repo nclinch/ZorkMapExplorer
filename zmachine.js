@@ -1395,7 +1395,7 @@
     }
 
     /* ---------- Save / Restore / Undo Snapshots ---------- */
-    createSnapshot() {
+    createSnapshot(savePoint = 'prompt') {
       const dynamicBytes = Array.from(this.mem.slice(0, this.staticMem));
       const frames = this.callStack.map((f) => ({
         returnPC: f.returnPC,
@@ -1406,6 +1406,7 @@
       }));
       return {
         signature: this.getStorySignature(),
+        savePoint,
         pc: this.pc,
         dynamicBytes,
         frames,
@@ -1445,6 +1446,27 @@
       this.waitingFor = snap.waitingFor ? { ...snap.waitingFor } : null;
       this.halted = false;
       this.running = true;
+      return true;
+    }
+
+    /**
+     * Restore a snapshot from outside an in-game `restore` opcode (e.g. Load after quit
+     * or .zsave.json import) and resume execution back to the next input prompt if the
+     * snapshot was captured inside an in-game `save` opcode.
+     */
+    resumeRestoredSnapshot(snap) {
+      if (!this.restoreSnapshot(snap)) return false;
+      const isPromptSnap = snap.savePoint === 'prompt' || Boolean(snap.waitingFor);
+      if (!isPromptSnap) {
+        if (this.version <= 4) {
+          this.branch(true);
+        } else if (snap.extSaveStoreVar !== undefined && snap.extSaveStoreVar !== null) {
+          this.writeVar(snap.extSaveStoreVar, 2);
+        }
+        this.run();
+      } else if (this.cb.onStatusUpdate) {
+        this.cb.onStatusUpdate(this.getLiveGameInfo());
+      }
       return true;
     }
 
@@ -1817,18 +1839,28 @@
           let ok = false;
           if (this.cb.onSave) {
             // Save PC positioned at the branch offset so restore can branch true!
-            ok = Boolean(this.cb.onSave(this.createSnapshot()));
+            ok = Boolean(this.cb.onSave(this.createSnapshot('v3_save')));
           }
           this.branch(ok);
           break;
         }
         case 6: { // restore (v1-4)
           let ok = false;
+          let isPromptSnap = false;
           if (this.cb.onRestore) {
             const snap = this.cb.onRestore();
-            if (snap) ok = this.restoreSnapshot(snap);
+            if (snap) {
+              isPromptSnap = snap.savePoint === 'prompt' || Boolean(snap.waitingFor);
+              ok = this.restoreSnapshot(snap);
+            }
           }
-          // After restoring snapshot (whose PC points at save's branch offset), branch true!
+          if (ok && isPromptSnap) {
+            this.printText('Restored.\n');
+            this.flushOutput();
+            if (this.cb.onStatusUpdate) this.cb.onStatusUpdate(this.getLiveGameInfo());
+            break;
+          }
+          // After restoring an in-game save snapshot (whose PC points at save's branch offset), branch true!
           this.branch(ok);
           break;
         }
@@ -2062,7 +2094,7 @@
           let ok = false;
           if (this.cb.onSave) {
             // Snapshot right before storing; on restore we write 2 to storeVar
-            const snap = this.createSnapshot();
+            const snap = this.createSnapshot('v5_save');
             snap.extSaveStoreVar = storeVar;
             ok = Boolean(this.cb.onSave(snap));
           }
@@ -2073,9 +2105,18 @@
           const storeVar = this.fetchByte();
           if (this.cb.onRestore) {
             const snap = this.cb.onRestore();
-            if (snap && this.restoreSnapshot(snap)) {
-              this.writeVar(snap.extSaveStoreVar ?? storeVar, 2);
-              return;
+            if (snap) {
+              const isPromptSnap = snap.savePoint === 'prompt' || Boolean(snap.waitingFor);
+              if (this.restoreSnapshot(snap)) {
+                if (isPromptSnap) {
+                  this.printText('Restored.\n');
+                  this.flushOutput();
+                  if (this.cb.onStatusUpdate) this.cb.onStatusUpdate(this.getLiveGameInfo());
+                } else {
+                  this.writeVar(snap.extSaveStoreVar ?? storeVar, 2);
+                }
+                return;
+              }
             }
           }
           this.writeVar(storeVar, 0);

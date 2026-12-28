@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  const APP_VERSION = 'v1.12';
+  const APP_VERSION = 'v1.13';
   const GITHUB_OWNER = 'nclinch';
   const GITHUB_REPO = 'ZorkMapExplorer';
   const GITHUB_REPO_URL = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}`;
@@ -893,7 +893,10 @@
       this.handleVmStatus(info);
 
       const res = this.mapper.observe(info, cmd, this.lastOutputChunk);
-      if (res && res.changed) {
+      if (this._justRestored) {
+        this._justRestored = false;
+        this.recenterOnPlayer();
+      } else if (res && res.changed) {
         if (res.discovered) this.sound.discover();
         else this.sound.step();
         this.recenterOnPlayer();
@@ -1098,8 +1101,10 @@
       const isTree = /\b(tree|oak|pine|branch)\b/.test(n);
       const nNoPoss = n.replace(/\b[a-z]+'s\b/g, '').trim();
       const isNpc = Boolean(obj.isActor) || /\b(troll|thief|cyclops|guard|bat|ghost|spirits|gnome|wizard|dragon|monster|man|woman|robot|sailor|skeleton|mr|mrs|ms|dr|prof|capt|captain|sir|lady|lord|king|queen|president|driver|officer|policeman|bartender|waiter|clerk|pilot)\b/.test(nNoPoss);
-      const isEdible = /\b(lunch|garlic|food|sandwich|bread|apple|cake|clove)\b/.test(n);
-      const isDrinkable = /\b(water|potion|wine|ale|elixir)\b/.test(n);
+      const hasEatVerb = !this.vm || this.vm.lookupDictionary('eat') !== 0;
+      const hasDrinkVerb = !this.vm || this.vm.lookupDictionary('drink') !== 0;
+      const isEdible = hasEatVerb && /\b(lunch|garlic|food|sandwich|bread|apple|cake|clove|peanut|peanuts|nut|nuts|cheese|cracker|crackers|cookie|cookies|biscuit|biscuits|candy|chocolate|meat|steak|fruit|banana|orange|pear|berry|berries|mushroom|pill|pills|tablet|tablets|analgesic|aspirin|ration|rations|meal|snack|snacks|pie|muffin|roll|soup|stew|salad|cereal|gum|mint|mints|loaf|jerky|ham|bacon|pretzel|pretzels|chips|crisps|scone|pastry)\b/.test(n);
+      const isDrinkable = hasDrinkVerb && !/\bno\s+tea\b/.test(n) && /\b(water|potion|wine|ale|elixir|beer|pint|pints|bitter|tea|coffee|milk|juice|soda|cola|whiskey|whisky|rum|gin|brandy|gargle|blaster|drink|beverage|broth|cider|mead|nectar)\b/.test(n);
       const hasWearVerb = this.vm && this.vm.lookupDictionary('wear') !== 0;
       const hasRemoveVerb = this.vm && this.vm.lookupDictionary('remove') !== 0;
       const isWearable = hasWearVerb && /\b(gown|robe|coat|jacket|shirt|pants|trousers|cloak|cape|hat|helmet|boots|shoes|gloves|ring|scarf|suit|armor|armour|tunic|dress|vest|apron|belt|glasses|goggles|mask|watch|necklace|amulet)\b/.test(n);
@@ -1142,8 +1147,8 @@
         if (isWearable && isWorn && hasRemoveVerb) {
           actions.push({ label: 'Remove', cmd: `remove ${target}`, icon: '👕' });
         }
-        if (isEdible) actions.push({ label: 'Eat', cmd: `eat ${target}`, icon: '🍽️' });
-        if (isDrinkable) actions.push({ label: 'Drink', cmd: `drink ${target}`, icon: '💧' });
+        if (isEdible) actions.push({ label: 'Eat', cmd: `eat ${target}`, icon: '🍽️', primary: true });
+        if (isDrinkable) actions.push({ label: 'Drink', cmd: `drink ${target}`, icon: '💧', primary: true });
         actions.push({ label: 'Exam', cmd: `examine ${target}`, icon: '👁' });
         actions.push({ label: 'Drop', cmd: `drop ${target}`, icon: '⬇' });
         return actions;
@@ -2285,7 +2290,14 @@
         const raw = localStorage.getItem(this._saveKey());
         if (!raw) return null;
         const bundle = JSON.parse(raw);
+        if (!bundle || !bundle.vm) return null;
         if (bundle.map && this.mapper) this.mapper.importJSON(bundle.map);
+        this.reportedScoreOverride = null;
+        this.reportedScoreBase = null;
+        this.reportedInventoryItems = [];
+        this.wornIds.clear();
+        this.unopenableIds.clear();
+        this._justRestored = true;
         this.sound.save();
         return bundle.vm;
       } catch (_) {
@@ -2295,26 +2307,44 @@
 
     quickSave() {
       if (!this.vm) return;
-      const ok = this.handleVmSave(this.vm.createSnapshot());
+      this.cancelAutoWalk();
+      // Prefer native in-game `save` command so Save button & typed `save` behave identically
+      if (
+        !this.vm.halted &&
+        this.vm.waitingFor &&
+        this.vm.waitingFor.kind === 'read' &&
+        this.vm.lookupDictionary('save') !== 0
+      ) {
+        this.sendCommand('save');
+        return;
+      }
+      const ok = this.handleVmSave(this.vm.createSnapshot('prompt'));
       this.appendSystemLog(ok ? '💾 Quick Save stored in browser (including Live Map).' : 'Quick Save failed.', ok ? 'success' : 'error');
     }
 
     quickRestore() {
       if (!this.vm) return;
+      this.cancelAutoWalk();
+      // Prefer native in-game `restore` command when awaiting normal command input
+      if (
+        !this.vm.halted &&
+        this.vm.waitingFor &&
+        this.vm.waitingFor.kind === 'read' &&
+        this.vm.lookupDictionary('restore') !== 0
+      ) {
+        this.sendCommand('restore');
+        return;
+      }
+      // Fallback when game has halted/quit or is paused on read_char: restore & resume to prompt cleanly
       const snap = this.handleVmRestore();
-      if (snap && this.vm.restoreSnapshot(snap)) {
+      if (snap && this.vm.resumeRestoredSnapshot(snap)) {
         this.lastOutputChunk = '';
-        this.reportedScoreOverride = null;
-        this.reportedScoreBase = null;
-        this.reportedInventoryItems = [];
-        this.wornIds.clear();
-        this.unopenableIds.clear();
         this.observeAfterRun(null);
         this.recenterOnPlayer();
-        this.appendSystemLog('⏮ Quick Save restored!', 'success');
+        this.appendSystemLog('⏮ Saved game restored!', 'success');
       } else {
         this.sound.error();
-        this.appendSystemLog('No Quick Save found for this story yet.', 'error');
+        this.appendSystemLog('No saved game found for this story yet.', 'error');
       }
     }
 
@@ -2323,7 +2353,7 @@
       const bundle = {
         fileName: this.storyFileName,
         savedAt: new Date().toISOString(),
-        vm: this.vm.createSnapshot(),
+        vm: this.vm.createSnapshot('prompt'),
         map: this.mapper ? this.mapper.exportJSON() : null
       };
       const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' });
@@ -2341,7 +2371,7 @@
       try {
         const text = await file.text();
         const bundle = JSON.parse(text);
-        if (!bundle.vm || !this.vm.restoreSnapshot(bundle.vm)) {
+        if (!bundle.vm || !this.vm.resumeRestoredSnapshot(bundle.vm)) {
           throw new Error('Save file does not match the currently loaded story.');
         }
         if (bundle.map && this.mapper) this.mapper.importJSON(bundle.map);
