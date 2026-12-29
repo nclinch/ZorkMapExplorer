@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  const APP_VERSION = 'v2.0';
+  const APP_VERSION = 'v2.1';
   const GITHUB_OWNER = 'nclinch';
   const GITHUB_REPO = 'ZorkMapExplorer';
   const GITHUB_REPO_URL = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}`;
@@ -875,12 +875,19 @@
     downloadDemoZ3() {
       const bytes = window.buildDemoStoryZ3();
       const blob = new Blob([bytes], { type: 'application/octet-stream' });
+      this.triggerBlobDownload(blob, 'WhiteHouseCellar-Demo.z3');
+    }
+
+    triggerBlobDownload(blob, fileName) {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = 'WhiteHouseCellar-Demo.z3';
+      a.download = fileName;
+      a.style.display = 'none';
+      document.body.appendChild(a);
       a.click();
-      URL.revokeObjectURL(url);
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
     }
 
     bootStoryBytes(bytes, fileName) {
@@ -998,6 +1005,13 @@
       this.el.btnSendCmd.disabled = !enabled;
       this.el.btnQuickSave.disabled = !enabled;
       this.el.btnQuickRestore.disabled = !enabled;
+      this.el.btnToolSave.disabled = !enabled;
+      this.el.btnToolRestore.disabled = !enabled;
+      this.el.btnExportSave.disabled = !enabled;
+      this.el.btnImportSave.disabled = !enabled;
+      this.el.btnExportSvg.disabled = !enabled;
+      this.el.btnClearMap.disabled = !enabled;
+      this.el.btnRestartStory.disabled = !enabled;
       this.el.btnCmdLook.disabled = !enabled;
       this.el.btnCmdInv.disabled = !enabled;
       this.el.btnAsciiMap.disabled = !enabled;
@@ -2592,25 +2606,29 @@
     }
 
     exportSaveFile() {
-      if (!this.vm) return;
+      if (!this.vm) {
+        this.sound.error();
+        this.appendSystemLog('Load a story file before exporting a save.', 'error');
+        return;
+      }
       const bundle = {
         fileName: this.storyFileName,
         savedAt: new Date().toISOString(),
         vm: this.vm.createSnapshot('prompt'),
         map: this.mapper ? this.mapper.exportJSON() : null
       };
+      const fileName = `${this.storyFileName.replace(/\.[^.]+$/, '')}.zsave.json`;
       const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${this.storyFileName.replace(/\.[^.]+$/, '')}.zsave.json`;
-      a.click();
-      URL.revokeObjectURL(url);
-      this.appendSystemLog('Exported .zsave.json snapshot (VM + Live Map).', 'success');
+      this.triggerBlobDownload(blob, fileName);
+      this.appendSystemLog(`Exported "${fileName}" to your Downloads folder (VM + Live Map).`, 'success');
     }
 
     async importSaveFile(file) {
-      if (!this.vm) return;
+      if (!this.vm) {
+        this.sound.error();
+        this.appendSystemLog('Load the matching story file first before importing a .zsave.json file.', 'error');
+        return;
+      }
       try {
         const text = await file.text();
         const bundle = JSON.parse(text);
@@ -2638,13 +2656,9 @@
       const serializer = new XMLSerializer();
       const svgStr = serializer.serializeToString(this.el.liveMapSvg);
       const blob = new Blob([svgStr], { type: 'image/svg+xml' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${(this.storyFileName || 'zork').replace(/\.[^.]+$/, '')}-map-L${this.mapper.viewingFloor}.svg`;
-      a.click();
-      URL.revokeObjectURL(url);
-      this.appendSystemLog('Exported current Live Map level as SVG.', 'success');
+      const fileName = `${(this.storyFileName || 'zork').replace(/\.[^.]+$/, '')}-map-L${this.mapper.viewingFloor}.svg`;
+      this.triggerBlobDownload(blob, fileName);
+      this.appendSystemLog(`Exported "${fileName}" to your Downloads folder.`, 'success');
     }
 
     printAsciiMap() {

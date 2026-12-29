@@ -1587,6 +1587,11 @@ body {
   border-color: var(--accent-amber);
 }
 
+.tool-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
 .tool-btn.danger:hover:not(:disabled) {
   border-color: var(--accent-red);
   color: #fca5a5;
