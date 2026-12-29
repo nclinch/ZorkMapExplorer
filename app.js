@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  const APP_VERSION = 'v1.13';
+  const APP_VERSION = 'v2.0';
   const GITHUB_OWNER = 'nclinch';
   const GITHUB_REPO = 'ZorkMapExplorer';
   const GITHUB_REPO_URL = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}`;
@@ -249,9 +249,180 @@
     error() { this._tone(185, 0.11, 'sawtooth', 0.04); }
   }
 
+  /* ---------- Web Speech API Voice Narrator ---------- */
+  const VOICE_SETTINGS_KEY = 'zorkmap_voice_v1';
+
+  class VoiceNarrator {
+    constructor(onSpeakingChange = () => {}) {
+      this.onSpeakingChange = onSpeakingChange;
+      this.supported =
+        typeof window !== 'undefined' &&
+        'speechSynthesis' in window &&
+        typeof SpeechSynthesisUtterance !== 'undefined';
+      this.speaking = false;
+      this._seq = 0;
+      this.voices = [];
+
+      // Default persisted settings
+      this.autoRead = false;
+      this.voiceURI = '';
+      this.rate = 1.0;
+      this.barVisible = true;
+      this.loadSettings();
+    }
+
+    loadSettings() {
+      try {
+        const raw = localStorage.getItem(VOICE_SETTINGS_KEY);
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        if (typeof parsed.autoRead === 'boolean') this.autoRead = parsed.autoRead;
+        if (typeof parsed.voiceURI === 'string') this.voiceURI = parsed.voiceURI;
+        if (typeof parsed.rate === 'number' && parsed.rate >= 0.5 && parsed.rate <= 2.0) {
+          this.rate = parsed.rate;
+        }
+        if (typeof parsed.barVisible === 'boolean') this.barVisible = parsed.barVisible;
+      } catch (_) {}
+    }
+
+    saveSettings() {
+      try {
+        localStorage.setItem(
+          VOICE_SETTINGS_KEY,
+          JSON.stringify({
+            autoRead: this.autoRead,
+            voiceURI: this.voiceURI,
+            rate: this.rate,
+            barVisible: this.barVisible
+          })
+        );
+      } catch (_) {}
+    }
+
+    refreshVoices() {
+      if (!this.supported) return [];
+      const list = window.speechSynthesis.getVoices() || [];
+      // Sort English voices first, preferring Natural/Online/Neural voices
+      const scoreVoice = (v) => {
+        let s = 0;
+        if (/^en\b/i.test(v.lang)) s += 100;
+        if (/en-US/i.test(v.lang)) s += 10;
+        if (/natural|neural|online/i.test(v.name)) s += 30;
+        if (v.default) s += 5;
+        return s;
+      };
+      this.voices = list.slice().sort((a, b) => scoreVoice(b) - scoreVoice(a) || a.name.localeCompare(b.name));
+      return this.voices;
+    }
+
+    getSelectedVoice() {
+      if (!this.voices.length) this.refreshVoices();
+      if (this.voiceURI) {
+        const exact = this.voices.find((v) => v.voiceURI === this.voiceURI);
+        if (exact) return exact;
+      }
+      return this.voices.find((v) => /^en\b/i.test(v.lang)) || this.voices[0] || null;
+    }
+
+    cleanText(raw) {
+      return String(raw || '')
+        .replace(/\n?>\s*$/, '')
+        .replace(/[=\-*_]{3,}/g, ' ')
+        .replace(/\r\n/g, '\n')
+        .replace(/\n{2,}/g, '. ')
+        .replace(/\n/g, ' ')
+        .replace(/\s{2,}/g, ' ')
+        .trim();
+    }
+
+    chunkText(text, maxLen = 240) {
+      if (text.length <= maxLen) return [text];
+      const sentences = text.match(/[^.!?]+[.!?]*\s*/g) || [text];
+      const chunks = [];
+      let buf = '';
+      for (const s of sentences) {
+        const part = s.trim();
+        if (!part) continue;
+        if (buf.length + part.length + 1 <= maxLen) {
+          buf = buf ? `${buf} ${part}` : part;
+        } else {
+          if (buf) chunks.push(buf);
+          if (part.length <= maxLen) {
+            buf = part;
+          } else {
+            // Split very long sentence cleanly on word boundaries
+            const words = part.split(/\s+/);
+            buf = '';
+            for (const w of words) {
+              if (buf.length + w.length + 1 <= maxLen) {
+                buf = buf ? `${buf} ${w}` : w;
+              } else {
+                if (buf) chunks.push(buf);
+                buf = w;
+              }
+            }
+          }
+        }
+      }
+      if (buf) chunks.push(buf);
+      return chunks;
+    }
+
+    stop() {
+      this._seq += 1;
+      if (this.supported) {
+        try { window.speechSynthesis.cancel(); } catch (_) {}
+      }
+      if (this.speaking) {
+        this.speaking = false;
+        this.onSpeakingChange(false);
+      }
+    }
+
+    speak(rawText) {
+      if (!this.supported) return false;
+      const cleaned = this.cleanText(rawText);
+      if (!cleaned) return false;
+
+      this.stop();
+      const mySeq = ++this._seq;
+      const voice = this.getSelectedVoice();
+      const chunks = this.chunkText(cleaned);
+
+      this.speaking = true;
+      this.onSpeakingChange(true);
+
+      chunks.forEach((chunk, idx) => {
+        const utt = new SpeechSynthesisUtterance(chunk);
+        if (voice) utt.voice = voice;
+        utt.rate = this.rate;
+        if (idx === chunks.length - 1) {
+          utt.onend = () => {
+            if (this._seq === mySeq) {
+              this.speaking = false;
+              this.onSpeakingChange(false);
+            }
+          };
+        }
+        utt.onerror = () => {
+          if (this._seq === mySeq) {
+            this.speaking = false;
+            this.onSpeakingChange(false);
+          }
+        };
+        window.speechSynthesis.speak(utt);
+      });
+      return true;
+    }
+  }
+
   class ZorkMapApp {
     constructor() {
       this.sound = new SoundFX();
+      this.voice = new VoiceNarrator((isSpeaking) => this.syncVoiceSpeakingState(isSpeaking));
+      this.lastStoryEntryText = '';
+      this.currentSelectionText = '';
+      this._suppressAutoRead = false;
       this.vm = null;
       this.mapper = null;
       this.storyFileName = '';
@@ -286,6 +457,7 @@
       this.cacheDom();
       this.bindEvents();
       this.setControlsEnabled(false);
+      this.initVoiceUI();
       this.initVersionUI();
     }
 
@@ -312,6 +484,15 @@
         btnQuickRestore: document.getElementById('btnQuickRestore'),
         btnSound: document.getElementById('btnSound'),
         soundIcon: document.getElementById('soundIcon'),
+        btnVoiceToggle: document.getElementById('btnVoiceToggle'),
+        voiceSpeakingDot: document.getElementById('voiceSpeakingDot'),
+        voiceBar: document.getElementById('voiceBar'),
+        btnVoiceAuto: document.getElementById('btnVoiceAuto'),
+        btnReadLast: document.getElementById('btnReadLast'),
+        btnReadSelection: document.getElementById('btnReadSelection'),
+        btnVoiceStop: document.getElementById('btnVoiceStop'),
+        voiceSelect: document.getElementById('voiceSelect'),
+        voiceRate: document.getElementById('voiceRate'),
         btnCmdLook: document.getElementById('btnCmdLook'),
         btnCmdInv: document.getElementById('btnCmdInv'),
         btnAsciiMap: document.getElementById('btnAsciiMap'),
@@ -621,10 +802,54 @@
         if (e.target === this.el.aboutModal) this.closeAboutModal();
       });
       window.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape' && !this.el.aboutModal.classList.contains('hidden')) {
-          this.closeAboutModal();
+        if (e.key === 'Escape') {
+          if (!this.el.aboutModal.classList.contains('hidden')) {
+            this.closeAboutModal();
+          } else if (this.voice && this.voice.speaking) {
+            this.voice.stop();
+          }
         }
       });
+
+      // Voice Narrator Controls
+      this.el.btnVoiceToggle.addEventListener('click', () => {
+        this.voice.barVisible = !this.voice.barVisible;
+        this.voice.saveSettings();
+        this.syncVoiceBarVisibility();
+      });
+      this.el.btnVoiceAuto.addEventListener('click', () => {
+        this.voice.autoRead = !this.voice.autoRead;
+        this.voice.saveSettings();
+        this.syncVoiceAutoButton();
+        if (!this.voice.autoRead && this.voice.speaking) {
+          this.voice.stop();
+        }
+      });
+      this.el.btnReadLast.addEventListener('click', () => {
+        if (this.lastStoryEntryText) {
+          this.voice.speak(this.lastStoryEntryText);
+        }
+      });
+      // Prevent mousedown from clearing the highlighted text selection before click fires
+      this.el.btnReadSelection.addEventListener('mousedown', (e) => e.preventDefault());
+      this.el.btnReadSelection.addEventListener('click', () => {
+        const liveSel = window.getSelection ? window.getSelection().toString().trim() : '';
+        const text = liveSel || this.currentSelectionText;
+        if (text) {
+          this.voice.speak(text);
+        }
+      });
+      this.el.btnVoiceStop.addEventListener('click', () => this.voice.stop());
+      this.el.voiceSelect.addEventListener('change', () => {
+        this.voice.voiceURI = this.el.voiceSelect.value;
+        this.voice.saveSettings();
+      });
+      this.el.voiceRate.addEventListener('change', () => {
+        this.voice.rate = parseFloat(this.el.voiceRate.value) || 1.0;
+        this.voice.saveSettings();
+      });
+      document.addEventListener('selectionchange', () => this.updateSelectionState());
+      window.addEventListener('beforeunload', () => this.voice.stop());
       this.el.btnCheckUpdates.addEventListener('click', () => this.checkForUpdates({ silent: false }));
       this.el.btnInstallZip.addEventListener('click', () => this.downloadLatestReleaseZip());
       this.el.btnInstallFolder.addEventListener('click', () => this.installLatestToFolder());
@@ -660,8 +885,11 @@
 
     bootStoryBytes(bytes, fileName) {
       this.cancelAutoWalk();
+      this.voice.stop();
       this.storyFileName = fileName;
       this.lastOutputChunk = '';
+      this.lastStoryEntryText = '';
+      this.el.btnReadLast.disabled = true;
       this.pendingCommand = null;
       this.reportedScoreOverride = null;
       this.reportedScoreBase = null;
@@ -737,7 +965,10 @@
     restartCurrentStory() {
       if (!this.vm) return;
       this.cancelAutoWalk();
+      this.voice.stop();
       this.lastOutputChunk = '';
+      this.lastStoryEntryText = '';
+      this.el.btnReadLast.disabled = true;
       this.reportedScoreOverride = null;
       this.reportedScoreBase = null;
       this.reportedInventoryItems = [];
@@ -904,6 +1135,16 @@
 
       this.persistMap();
       this.syncUI();
+
+      // Track latest story output entry for Read Last & Auto-Read narration
+      const cleanedChunk = (this.lastOutputChunk || '').replace(/\n?>\s*$/, '').trim();
+      if (cleanedChunk) {
+        this.lastStoryEntryText = cleanedChunk;
+        if (this.el.btnReadLast) this.el.btnReadLast.disabled = !this.voice.supported;
+        if (this.voice.autoRead && !this._suppressAutoRead) {
+          this.voice.speak(cleanedChunk);
+        }
+      }
     }
 
     /** Learn object states (opened, revealed children, immovable, lit, read) from story text without spoiling hidden items */
@@ -1990,7 +2231,9 @@
         }
         const beforeKey = this.mapper.currentKey;
         const step = plan.steps[idx++];
+        this._suppressAutoRead = idx < plan.steps.length;
         this.sendCommand(step.cmd);
+        this._suppressAutoRead = false;
 
         // Stop immediately if movement was blocked
         if (this.mapper.currentKey === beforeKey) {
@@ -2408,6 +2651,87 @@
       if (!this.mapper) return;
       const ascii = this.mapper.buildAsciiFloor(this.mapper.viewingFloor);
       this.appendSystemLog(ascii, 'ascii');
+    }
+
+    /* ---------- Voice Narrator UI Helpers ---------- */
+    initVoiceUI() {
+      if (!this.voice.supported) {
+        this.el.btnVoiceToggle.disabled = true;
+        this.el.btnVoiceToggle.title = 'Text-to-Speech is not supported in this browser';
+        this.el.voiceBar.classList.add('hidden');
+        return;
+      }
+
+      this.el.voiceRate.value = String(this.voice.rate);
+      this.syncVoiceAutoButton();
+      this.syncVoiceBarVisibility();
+      this.populateVoiceList();
+
+      if (typeof window.speechSynthesis.addEventListener === 'function') {
+        window.speechSynthesis.addEventListener('voiceschanged', () => this.populateVoiceList());
+      } else {
+        window.speechSynthesis.onvoiceschanged = () => this.populateVoiceList();
+      }
+    }
+
+    populateVoiceList() {
+      const voices = this.voice.refreshVoices();
+      const sel = this.el.voiceSelect;
+      sel.innerHTML = '';
+
+      if (voices.length === 0) {
+        const opt = document.createElement('option');
+        opt.value = '';
+        opt.textContent = 'Default Voice';
+        sel.appendChild(opt);
+        return;
+      }
+
+      const selectedVoice = this.voice.getSelectedVoice();
+      for (const v of voices) {
+        const opt = document.createElement('option');
+        opt.value = v.voiceURI;
+        const cleanName = v.name.replace(/^Microsoft\s+/i, '').replace(/\s*-\s*English.*$/i, '');
+        opt.textContent = `${cleanName} (${v.lang})`;
+        if (selectedVoice && v.voiceURI === selectedVoice.voiceURI) {
+          opt.selected = true;
+        }
+        sel.appendChild(opt);
+      }
+    }
+
+    syncVoiceBarVisibility() {
+      const show = this.voice.barVisible;
+      this.el.voiceBar.classList.toggle('hidden', !show);
+      this.el.btnVoiceToggle.classList.toggle('active', show);
+      this.el.btnVoiceToggle.setAttribute('aria-pressed', String(show));
+    }
+
+    syncVoiceAutoButton() {
+      const on = this.voice.autoRead;
+      this.el.btnVoiceAuto.classList.toggle('auto-on', on);
+      this.el.btnVoiceAuto.setAttribute('aria-pressed', String(on));
+      this.el.btnVoiceAuto.title = on
+        ? 'Auto-Read is ON — click to turn off automatic narration'
+        : 'Auto-Read is OFF — click to automatically read new story output aloud';
+    }
+
+    syncVoiceSpeakingState(isSpeaking) {
+      if (this.el.btnVoiceStop) {
+        this.el.btnVoiceStop.classList.toggle('hidden', !isSpeaking);
+      }
+      if (this.el.voiceSpeakingDot) {
+        this.el.voiceSpeakingDot.classList.toggle('hidden', !isSpeaking);
+      }
+    }
+
+    updateSelectionState() {
+      if (!this.voice.supported) return;
+      const sel = window.getSelection ? window.getSelection().toString().trim() : '';
+      this.currentSelectionText = sel;
+      const hasSel = sel.length > 0;
+      this.el.btnReadSelection.disabled = !hasSel;
+      this.el.btnReadSelection.classList.toggle('selection-ready', hasSel);
     }
 
     /* ---------- About & GitHub Updater ---------- */

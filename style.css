@@ -299,6 +299,21 @@ body {
   color: #fff;
 }
 
+.icon-btn.active {
+  border-color: rgba(56, 189, 248, 0.5);
+  background: rgba(56, 189, 248, 0.14);
+  color: #e0f2fe;
+}
+
+.voice-speaking-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent-cyan);
+  box-shadow: 0 0 8px rgba(56, 189, 248, 0.85);
+  animation: pulseDot 1s infinite;
+}
+
 /* Main Split Workspace */
 .workspace {
   flex: 1;
@@ -392,6 +407,113 @@ body {
 .mini-btn:disabled {
   opacity: 0.4;
   cursor: not-allowed;
+}
+
+/* Voice Narrator Bar */
+.voice-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 14px;
+  background: rgba(15, 20, 30, 0.92);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.voice-controls-left,
+.voice-controls-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.voice-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-secondary);
+  font-family: var(--font-sans);
+  font-size: 0.73rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.voice-btn:hover:not(:disabled) {
+  color: #fff;
+  border-color: var(--border-bright);
+  background: var(--bg-hover);
+}
+
+.voice-btn:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+.voice-auto-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  transition: background 0.15s, box-shadow 0.15s;
+}
+
+.voice-btn.auto-on {
+  border-color: rgba(52, 168, 83, 0.55);
+  background: rgba(52, 168, 83, 0.16);
+  color: #86efac;
+}
+
+.voice-btn.auto-on .voice-auto-dot {
+  background: #34d399;
+  box-shadow: 0 0 7px rgba(52, 211, 153, 0.85);
+}
+
+.voice-btn.selection-ready {
+  border-color: rgba(245, 158, 11, 0.65);
+  background: rgba(245, 158, 11, 0.16);
+  color: #fde68a;
+}
+
+.voice-btn.stop-btn {
+  border-color: rgba(239, 68, 68, 0.55);
+  background: rgba(239, 68, 68, 0.16);
+  color: #fca5a5;
+}
+
+.voice-btn.stop-btn:hover {
+  background: rgba(239, 68, 68, 0.28);
+  color: #fff;
+}
+
+.voice-select,
+.voice-rate {
+  height: 26px;
+  padding: 2px 7px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-base);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 0.72rem;
+  outline: none;
+  cursor: pointer;
+}
+
+.voice-select {
+  max-width: 185px;
+}
+
+.voice-select:focus,
+.voice-rate:focus {
+  border-color: var(--accent-cyan);
 }
 
 /* Upper Window (for Z-Machine v4/v5/v8 split-screen status/quotes) */
