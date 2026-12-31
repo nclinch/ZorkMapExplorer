@@ -68,7 +68,7 @@
         <div class="brand-title">
           <span class="prompt-chevron">&gt;_</span>
           <span class="title-text">Zork Map Explorer</span>
-          <button type="button" class="version-pill" id="appVersionBadge" title="Current release version — click for About &amp; Updates">v2.1</button>
+          <button type="button" class="version-pill" id="appVersionBadge" title="Current release version — click for About &amp; Updates">v2.2</button>
           <span class="badge-tag" id="storyVersionBadge">Z-MACHINE</span>
         </div>
       </div>
@@ -381,6 +381,7 @@
               <button class="tool-btn danger" id="btnClearMap">🧹 Reset Live Map</button>
               <button class="tool-btn danger" id="btnRestartStory">↺ Restart Story</button>
               <button class="tool-btn" id="btnShowLauncher">📂 Switch Story File</button>
+              <button class="tool-btn full-width info-btn" id="btnSaveDocs">📖 Saves &amp; Map Documentation</button>
             </div>
           </div>
         </div>
@@ -418,7 +419,7 @@
       <div class="about-version-grid">
         <div class="about-stat">
           <span class="about-stat-lbl">INSTALLED RELEASE</span>
-          <span class="about-stat-val" id="aboutCurrentVersion">v2.1</span>
+          <span class="about-stat-val" id="aboutCurrentVersion">v2.2</span>
         </div>
         <div class="about-stat">
           <span class="about-stat-lbl">LATEST ON GITHUB</span>
@@ -461,6 +462,65 @@
           <a href="https://github.com/nclinch/ZorkMapExplorer" target="_blank" rel="noopener noreferrer" id="aboutRepoLink">GitHub Repo</a>
           <a href="https://github.com/nclinch/ZorkMapExplorer/releases" target="_blank" rel="noopener noreferrer" id="aboutReleasesLink">Releases</a>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Save & Map Documentation Modal -->
+  <div class="modal-backdrop hidden" id="saveDocsModal" role="dialog" aria-modal="true" aria-labelledby="saveDocsTitle">
+    <div class="modal-card docs-modal-card">
+      <div class="about-header">
+        <div class="about-brand">
+          <div class="about-emblem" aria-hidden="true">📖</div>
+          <div>
+            <h3 id="saveDocsTitle">Saves &amp; Map Documentation</h3>
+            <p class="modal-sub about-tagline">How in-game saves, portable .zsave files, and Live Map storage work</p>
+          </div>
+        </div>
+        <button type="button" class="about-close-btn" id="btnSaveDocsClose" title="Close" aria-label="Close Save Documentation">✕</button>
+      </div>
+
+      <div class="docs-sections">
+        <div class="docs-card">
+          <div class="docs-card-head">
+            <span class="docs-badge browser">Browser Slot</span>
+            <h4>💾 In-Game Save &amp; Load (<code>save</code> / <code>restore</code>)</h4>
+          </div>
+          <p>Clicking the top <strong>Save / Load</strong> buttons, clicking <strong>Save / Load Game (In-Game)</strong>, or typing <code>save</code> / <code>restore</code> all use the same native Z-Machine save slot.</p>
+          <ul>
+            <li><strong>Where it’s stored:</strong> Your browser’s <code>localStorage</code> (keyed per story file signature), bundling both the Z-Machine state and your Live Auto-Map.</li>
+            <li><strong>Best for:</strong> Fast 1-click checkpoints while playing in the same browser.</li>
+            <li><strong>Keep in mind:</strong> One slot per story (each save overwrites the previous slot) and tied to this browser profile—clearing browser site data will erase it.</li>
+          </ul>
+        </div>
+
+        <div class="docs-card">
+          <div class="docs-card-head">
+            <span class="docs-badge file">Disk Backup</span>
+            <h4>⬇ Export / ⬆ Import <code>.zsave.json</code> File</h4>
+          </div>
+          <p>Downloads a standalone snapshot file (<code>&lt;story&gt;.zsave.json</code>) to your Windows <strong>Downloads</strong> folder containing both your VM progress and your Live Auto-Map.</p>
+          <ul>
+            <li><strong>Best for:</strong> Keeping multiple backup checkpoints, archiving a run, or moving your progress to another browser or PC.</li>
+            <li><strong>How to restore:</strong> Open the matching story file first (e.g., <code>ZORK1.DAT</code> or <code>hitchhiker.z5</code>), then click <strong>⬆ Import .zsave File</strong> and pick your file.</li>
+          </ul>
+        </div>
+
+        <div class="docs-card">
+          <div class="docs-card-head">
+            <span class="docs-badge map">Live Auto-Map</span>
+            <h4>🗺️ Map Behavior, SVG Export &amp; Reset</h4>
+          </div>
+          <ul>
+            <li><strong>New / Restarted Games:</strong> Always start with a clean map so old sessions never bleed into a fresh run.</li>
+            <li><strong>Restored Games:</strong> Loading via <strong>Load</strong>, <code>restore</code>, or <strong>Import .zsave File</strong> automatically restores the exact Live Map saved with that checkpoint.</li>
+            <li><strong>Export Map SVG / Reset Live Map:</strong> Exports a vector image of the active floor to Downloads, or clears only the visual map without touching your story progress or saved games.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="modal-actions">
+        <button type="button" class="primary-btn" id="btnSaveDocsOk">Got It</button>
       </div>
     </div>
   </div>

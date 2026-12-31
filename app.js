@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  const APP_VERSION = 'v2.1';
+  const APP_VERSION = 'v2.2';
   const GITHUB_OWNER = 'nclinch';
   const GITHUB_REPO = 'ZorkMapExplorer';
   const GITHUB_REPO_URL = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}`;
@@ -535,6 +535,10 @@
         btnClearMap: document.getElementById('btnClearMap'),
         btnRestartStory: document.getElementById('btnRestartStory'),
         btnShowLauncher: document.getElementById('btnShowLauncher'),
+        btnSaveDocs: document.getElementById('btnSaveDocs'),
+        saveDocsModal: document.getElementById('saveDocsModal'),
+        btnSaveDocsClose: document.getElementById('btnSaveDocsClose'),
+        btnSaveDocsOk: document.getElementById('btnSaveDocsOk'),
         noteModal: document.getElementById('noteModal'),
         noteModalTitle: document.getElementById('noteModalTitle'),
         noteInput: document.getElementById('noteInput'),
@@ -803,12 +807,23 @@
       });
       window.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') {
-          if (!this.el.aboutModal.classList.contains('hidden')) {
+          if (!this.el.saveDocsModal.classList.contains('hidden')) {
+            this.el.saveDocsModal.classList.add('hidden');
+          } else if (!this.el.aboutModal.classList.contains('hidden')) {
             this.closeAboutModal();
           } else if (this.voice && this.voice.speaking) {
             this.voice.stop();
           }
         }
+      });
+
+      // Save & Map Documentation Modal
+      const closeSaveDocs = () => this.el.saveDocsModal.classList.add('hidden');
+      this.el.btnSaveDocs.addEventListener('click', () => this.el.saveDocsModal.classList.remove('hidden'));
+      this.el.btnSaveDocsClose.addEventListener('click', closeSaveDocs);
+      this.el.btnSaveDocsOk.addEventListener('click', closeSaveDocs);
+      this.el.saveDocsModal.addEventListener('click', (e) => {
+        if (e.target === this.el.saveDocsModal) closeSaveDocs();
       });
 
       // Voice Narrator Controls
